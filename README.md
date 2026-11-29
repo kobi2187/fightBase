@@ -70,6 +70,22 @@ numbers are the solver's own. The rules are compiled to JavaScript
 `engine/values/*.js` hold the solved value of every position. `nimble engine`
 rebuilds both.
 
+`node tests/engine/check_engine.js docs/playbook/tablebase` checks the engine
+against a deep run's tablebase: the same score for every move and the same best
+move at every position. Exactly tied moves are ranked the same way in both:
+higher expected score, then safer if he reads it, with differences under 1e-6
+counting as ties. Deep caches made before this tie-break was fixed ranked those
+ties by float noise, which also inflated the robustness "flip" counts. To refresh
+them while keeping the long combination searches, delete the other results and
+resume:
+
+```sh
+for f in .fightsolve-cache/specs/*.json; do
+  grep -q '"kind": "combos"' "$f" || rm -f ".fightsolve-cache/results/$(basename "$f")"
+done
+bin/fightsolve deep
+```
+
 The sections below describe the original simulator and tree generator. The
 tree generator (`game_tree.nim`) is superseded by the solver: its float-valued
 positions never repeat and its moves sample random outcomes, so it cannot

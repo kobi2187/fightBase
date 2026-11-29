@@ -1375,6 +1375,11 @@ const TAGTEXT = { Landed: 'lands', Damaged: 'hurts', Stunned: 'stuns', Legs: 'da
   Deflect: 'makes it miss', Countered: 'counters', Feinted: 'draws a reaction', Escaped: 'gets away', Turned: 'turns out of it',
   Submission: 'chokes', Sweep: 'sweeps', Pass: 'passes', Escape: 'escapes' };
 const pct1 = x => (x * 100).toFixed(1) + '%';
+// The solver's ranking (playbook.nim, responses): higher expected score first, then higher guaranteed score,
+// then the solver's own action order (a stable sort over moves listed in that order). Scores closer than
+// 1e-6 count as equal (as in the solver), so rounding in the values file cannot reorder a true tie.
+const rankMoves = ms => [...ms].sort((x, y) => Math.abs(y.expected - x.expected) > 1e-6 ? y.expected - x.expected
+  : Math.abs(y.guaranteed - x.guaranteed) > 1e-6 ? y.guaranteed - x.guaranteed : 0);
 const eng = { ready: false, key: null, info: null, cur: null, history: [], sel: { a: null, b: null }, busy: false,
   tween: null, onDone: null, lineRunning: false, rng: 1 };
 
@@ -1569,7 +1574,7 @@ function engineGo(code, how, animate = false) {
   if (how) eng.history.push(how);
   eng.sel = { a: null, b: null };
   // Default selection: the engine's best move and his most likely reply.
-  const moves = [...a.A.moves].sort((x, y) => y.expected - x.expected);
+  const moves = rankMoves(a.A.moves);
   eng.sel.a = moves[0].action;
   eng.sel.b = [...a.B.moves].sort((x, y) => y.mix - x.mix)[0].action;
   renderEngine();
@@ -1641,7 +1646,7 @@ async function bestLine() {
   const sampleB = document.getElementById('engSampleB').checked, sampleO = document.getElementById('engSampleO').checked;
   try {
     for (let k = 0; k < 14 && eng.lineRunning && !eng.cur.terminal; k++) {
-      const moves = [...eng.cur.A.moves].sort((x, y) => y.expected - x.expected);
+      const moves = rankMoves(eng.cur.A.moves);
       eng.sel.a = moves[0].action;
       const bm = eng.cur.B.moves;
       eng.sel.b = sampleB ? bm[sampleIndex(bm.map(m => m.mix))].action : [...bm].sort((x, y) => y.mix - x.mix)[0].action;
@@ -1695,7 +1700,7 @@ function renderEngine() {
   const mv = document.getElementById('engMoves'), rp = document.getElementById('engReplies'), oc = document.getElementById('engOutcomes');
   document.getElementById('tab-engine').classList.toggle('over', !!a.terminal);
   if (a.terminal) { mv.innerHTML = ''; rp.innerHTML = ''; oc.innerHTML = ''; renderHistory(); return; }
-  const moves = [...a.A.moves].sort((x, y) => y.expected - x.expected);
+  const moves = rankMoves(a.A.moves);
   const best = moves[0].expected;
   mv.innerHTML = `<tr><th>Your move</th><th title="P(safe) against his optimal mix">Expected</th>
     <th title="P(safe) if he knew it was coming and picked his best reply">If he reads it</th><th title="How often optimal play uses it">Played</th></tr>` +

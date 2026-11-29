@@ -147,9 +147,14 @@ proc responses*(g: Game, sol: Solution, s: int): seq[ResponseScore] =
     result.add ResponseScore(action: g.act(wA, s, i), expected: beatValue(g, s, e),
                              guaranteed: beatValue(g, s, worst),
                              mix: sol.strat[wA][oa + i])
+  # Moves in the optimal mix all score the position's value against his mix
+  # (equilibrium indifference), up to float noise. Among moves that equal to
+  # within 1e-6, prefer the one that is safer if he reads it, then keep the
+  # action order, instead of letting ~1e-12 noise decide.
   result.sort(proc(x, y: ResponseScore): int =
-    let c = cmp(y.expected, x.expected)
-    if c != 0: c else: cmp(y.guaranteed, x.guaranteed))
+    if abs(x.expected - y.expected) > 1e-6: cmp(y.expected, x.expected)
+    elif abs(x.guaranteed - y.guaranteed) > 1e-6: cmp(y.guaranteed, x.guaranteed)
+    else: 0)
 
 proc attackAnswers*(g: Game, sol: Solution, s: int, top = 3): seq[AttackAnswer] =
   let m = g.nActs(wA, s)
