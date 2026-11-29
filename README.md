@@ -37,6 +37,7 @@ bin/fightsolve deep                         # full analysis: hours, all cores, r
 bin/fightsolve deep --render-only           # rebuild docs/playbook from the cache
 nimble test                                 # 44 tests
 node tests/viewer/verify_3d.js              # 3D viewer checks (needs playwright)
+nimble engine                               # rebuild the viewer's Engine tab files
 ```
 
 ### 3D viewer
@@ -50,6 +51,40 @@ from range lands, and one thrown from out of range visibly falls short. The
 viewer resolves hits, blocks, parries and slips, supports southpaw stances, and
 reads and writes poses in MPN v2 (`MPN_FORMAT.md`). The playbook links each
 combination and optimal line to it (▶ 3D).
+
+The **Engine** tab explores the solved game the way a chess engine explores a
+position. Pick a matchup and a starting situation. It shows:
+
+- an evaluation bar, P(safe);
+- the state layers: damage, balance or stun, which hip is loaded, and whether
+  the legs are hurt;
+- every move you have, with P(safe) against the attacker's optimal mix, P(safe)
+  if he reads it (and which reply punishes it), and how often optimal play uses it;
+- his replies, with how often he plays each one;
+- the exact distribution of what happens next.
+
+Click a result to play that beat in 3D and step to the next position, or press
+**Play the best line** to watch a whole encounter under optimal play. These
+numbers are the solver's own. The rules are compiled to JavaScript
+(`src/engine_js.nim` → `engine/fightbase_engine.js`), and
+`engine/values/*.js` hold the solved value of every position. `nimble engine`
+rebuilds both.
+
+`node tests/engine/check_engine.js docs/playbook/tablebase` checks the engine
+against a deep run's tablebase: the same score for every move and the same best
+move at every position. Exactly tied moves are ranked the same way in both:
+higher expected score, then safer if he reads it, with differences under 1e-6
+counting as ties. Deep caches made before this tie-break was fixed ranked those
+ties by float noise, which also inflated the robustness "flip" counts. To refresh
+them while keeping the long combination searches, delete the other results and
+resume:
+
+```sh
+for f in .fightsolve-cache/specs/*.json; do
+  grep -q '"kind": "combos"' "$f" || rm -f ".fightsolve-cache/results/$(basename "$f")"
+done
+bin/fightsolve deep
+```
 
 The sections below describe the original simulator and tree generator. The
 tree generator (`game_tree.nim`) is superseded by the solver: its float-valued

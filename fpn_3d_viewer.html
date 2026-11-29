@@ -61,6 +61,30 @@
   .err { color: var(--bad); font-size: 12.5px; min-height: 1em; }
   #timeline { width: 100%; accent-color: var(--accent); }
   kbd { background: var(--panel2); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; font-size: 11px; }
+  .evalbar { --v: .5; position: relative; height: 26px; border-radius: 6px; overflow: hidden; background: #3a2226; }
+  .evalbar::before { content: ""; position: absolute; inset: 0; width: calc(var(--v) * 100%); background: linear-gradient(90deg, #2f8f5b, #3fb67a); transition: width .4s; }
+  .evalbar span { position: relative; display: block; text-align: center; line-height: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .poscard { margin-top: 8px; display: grid; gap: 6px; }
+  .pname { font-weight: 600; }
+  .statrow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12.5px; }
+  .who { width: 34px; font-weight: 600; } .who.a { color: var(--a); } .who.b { color: var(--b); }
+  .pips { display: inline-flex; gap: 3px; } .pip { width: 12px; height: 12px; border-radius: 3px; background: var(--panel2); border: 1px solid var(--line); }
+  .pip.on { background: var(--bad); border-color: var(--bad); }
+  .tag2 { font-size: 11.5px; padding: 1px 6px; border-radius: 10px; background: var(--panel2); color: var(--muted); }
+  .tag2.off { color: #f0b429; } .tag2.stunned { color: var(--bad); }
+  .tablewrap { overflow-x: auto; }
+  .etab { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  .etab th { text-align: left; color: var(--muted); font-weight: 500; padding: 3px 4px; border-bottom: 1px solid var(--line); }
+  .etab td { padding: 4px; border-bottom: 1px solid #2a2f39; cursor: pointer; }
+  .etab tr:hover td { background: #262b35; } .etab tr.sel td { background: #3a3320; }
+  .etab td.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bar { display: inline-block; width: 34px; height: 6px; margin-right: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--ok) calc(var(--w) * 100%), var(--panel2) 0); vertical-align: middle; }
+  .muted2 { color: var(--muted); font-size: 11.5px; }
+  #engReplies button.on { background: var(--b); color: #fff; border-color: var(--b); }
+  #engReplies button:not(.played) { opacity: .6; }
+  #tab-engine .overmsg { display: none; } #tab-engine.over .overmsg { display: block; }
+  #tab-engine.over .live, #tab-engine.over #engPlay { display: none; }
+  .hist { padding-left: 20px; margin: 0; font-size: 12.5px; display: grid; gap: 4px; }
   @media (max-width: 820px) {
     #app { grid-template-columns: 1fr; grid-template-rows: 58vh auto; height: auto; }
     #stage { height: 58vh; }
@@ -87,10 +111,48 @@
   </div>
   <div id="panel">
     <div class="tabs">
+      <button data-tab="engine">Engine</button>
       <button data-tab="animate" class="on">Animate</button>
       <button data-tab="pose">Pose</button>
       <button data-tab="notation">Notation</button>
     </div>
+
+    <section id="tab-engine">
+      <div class="row">
+        <select id="engDef" aria-label="Defender"><option value="trained">Trained</option><option value="untrained">Untrained</option></select>
+        <span class="hint">vs</span>
+        <select id="engAtt" aria-label="Attacker"><option value="brawler">Brawler</option><option value="striker">Striker</option><option value="grappler">Grappler</option></select>
+        <button id="engLoad">Load</button>
+      </div>
+      <p class="hint" id="engStatus">The engine runs the solver's own rules in the browser over the solved values of every position.</p>
+      <h3>Start from</h3>
+      <div class="chips" id="engStarts"></div>
+      <h3>Position</h3>
+      <div id="engEval" class="evalbar"><span id="engEvalTxt"></span></div>
+      <div id="engPos" class="poscard"></div>
+      <p class="hint overmsg">The encounter is over. Press Back to try something else, or pick a starting situation.</p>
+      <h3 class="live">Your moves</h3>
+      <div class="tablewrap"><table id="engMoves" class="etab"></table></div>
+      <h3 class="live">His replies <span class="hint">(bold: how often he plays it; grey: your P(safe) if he does)</span></h3>
+      <div class="chips" id="engReplies"></div>
+      <h3 class="live">What can happen <span class="hint">(click one to play it)</span></h3>
+      <div class="tablewrap"><table id="engOutcomes" class="etab"></table></div>
+      <div class="row" style="margin-top:8px">
+        <button id="engPlay">Roll the dice</button>
+        <button id="engBack">Back</button>
+        <button id="engLine" class="primary">Play the best line ▶</button>
+      </div>
+      <div class="row hint" style="margin-top:6px">
+        <label><input type="checkbox" id="engSampleB" checked> He mixes (sample his move)</label>
+        <label><input type="checkbox" id="engSampleO" checked> Sample results</label>
+      </div>
+      <h3>Line</h3>
+      <ol id="engHistory" class="hist"></ol>
+      <details><summary>Load a values file</summary><div>
+        <p class="hint">From <code>bin/fightsolve engine --a all</code> (or <code>nimble engine</code>), for example after a run with your own parameters.</p>
+        <input type="file" id="engFile" accept=".js,.json">
+      </div></details>
+    </section>
 
     <section id="tab-animate" class="on">
       <h3>Sequence</h3>
@@ -243,6 +305,7 @@ function lerpPose(a, b, t) {
   }
   q.lHand = t < 0.5 ? a.lHand : b.lHand;
   q.rHand = t < 0.5 ? a.rHand : b.rHand;
+  q.noGround = !!(a.noGround || b.noGround);
   return q;
 }
 // Southpaw = mirror image of orthodox: swap sides and negate everything that turns or leans sideways.
@@ -333,6 +396,7 @@ class Mannequin {
 
     this.root = new THREE.Group();
     this.root.name = name;
+    this.root.rotation.order = 'YXZ';   // yaw, then tilt (lying down) about the turned body's left-right axis
     this.pelvis = node(this.root, [0, PELVIS_STAND, 0], 'YXZ');
     mesh(new THREE.SphereGeometry(1, 20, 14).scale(0.15, 0.1, 0.11), dark, this.pelvis, [0, -0.02, 0]);
 
@@ -510,10 +574,10 @@ class Mannequin {
       }
     }
     this.root.updateMatrixWorld(true);
-    if (!p.lFoot && !p.rFoot) {
-      // Forward kinematics: drop the body until the lowest sole touches the floor.
+    if (!p.lFoot && !p.rFoot && !p.noGround) {
+      // Forward kinematics: drop the body until the lowest sole (or a knee, when kneeling) touches the floor.
       let minY = Infinity;
-      for (const s of ['l', 'r']) for (const n of ['Heel', 'Toe']) minY = Math.min(minY, this.world(s + n, this._v).y);
+      for (const s of ['l', 'r']) for (const n of ['Heel', 'Toe', 'KneeCap']) minY = Math.min(minY, this.world(s + n, this._v).y - (n === 'KneeCap' ? 0.05 : 0));
       this.pelvis.position.y -= minY;
       this.root.updateMatrixWorld(true);
     }
@@ -551,9 +615,10 @@ const state = { dist: 'm', stance: { A: 'orthodox', B: 'orthodox' }, playing: fa
 const distOf = code => (DISTANCES.find(x => x.code === code) || DISTANCES[2]).d;
 
 // A fighter's ground frame: position on the floor and yaw (facing the opponent).
+// tilt (optional) lays the body down: -90° on its back (face up), +90° on its front; y lifts it off the floor.
 function setBase(m, base) {
-  m.root.position.set(base.x, 0, base.z);
-  m.root.rotation.set(0, base.yaw, 0);
+  m.root.position.set(base.x, base.y || 0, base.z);
+  m.root.rotation.set(base.tilt || 0, base.yaw, 0);
 }
 const yawToward = (from, to) => Math.atan2(to.x - from.x, to.z - from.z);
 
@@ -940,6 +1005,14 @@ const STRAIGHT = ['Jab', 'Cross', 'FingerJab', 'Counter'];
 const HEAD = ['nose', 'jaw', 'eyes', 'templeL', 'templeR'];
 function resolveHit(ev) {
   const m = fighters[ev.who], opp = fighters[ev.who === 'A' ? 'B' : 'A'];
+  if (timeline.forced) {
+    // Engine beat: the solver's chosen outcome decides whether it lands, not the geometry.
+    if (timeline.forced[ev.who]) {
+      flash(opp.world(targetAnchor(opp, ev.target, state.stance[opp.name])).clone(), 0xffd166);
+      reactions[opp.name] = { age: 0, head: HEAD.includes(ev.target), side: ev.target.endsWith('R') ? -1 : ev.target.endsWith('L') ? 1 : 0 };
+    }
+    return;
+  }
   const oppWho = opp.name, defence = beatActionAt(oppWho, ev.t);
   const effW = m.world(ev.eff).clone();
   const tW = opp.world(targetAnchor(opp, ev.target, state.stance[oppWho])).clone();
@@ -1032,11 +1105,15 @@ function rebuild(autoplay) {
 // ---------------------------------------------------------------- camera
 function frameCamera(kind) {
   const ax = A.root.position, bx = B.root.position;
-  const mid = new THREE.Vector3((ax.x + bx.x) / 2, 1.0, (ax.z + bx.z) / 2);
+  // Frame the bodies, not the base points: a fighter lying down extends well away from its feet.
+  const pts = ['A', 'B'].flatMap(w => ['head', 'lToe', 'rToe', 'lFist', 'rFist'].map(n => fighters[w].world(n)));
+  const lo = pts.reduce((m, p) => m.min(p), pts[0].clone()), hi = pts.reduce((m, p) => m.max(p), pts[0].clone());
+  const mid = new THREE.Vector3((lo.x + hi.x) / 2, Math.max(0.6, (lo.y + hi.y) / 2), (lo.z + hi.z) / 2);
+  const span = Math.max(hi.x - lo.x, hi.z - lo.z, hi.y - lo.y);
   controls.target.copy(mid);
   const narrow = stage.clientWidth < stage.clientHeight;
   const far = narrow ? 1.5 : 1;
-  if (kind === 'side') camera.position.set(mid.x + 0.7, 1.5, mid.z + 4.4 * far);
+  if (kind === 'side') camera.position.set(mid.x + 0.5, 1.45, mid.z + Math.max(3.6, span * 1.9 + 1.2) * far);
   if (kind === 'a' || kind === 'b') {
     // Over the shoulder: behind one fighter, looking at the other.
     const me = kind === 'a' ? ax : bx, other = kind === 'a' ? bx : ax;
@@ -1057,10 +1134,12 @@ function resize() {
 new ResizeObserver(resize).observe(stage);
 
 // ---------------------------------------------------------------- UI: tabs, distance, stances
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => {
-  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x === b));
-  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === 'tab-' + b.dataset.tab));
-});
+function showTab(name) {
+  document.querySelectorAll('.tabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === name));
+  document.querySelectorAll('section').forEach(s => s.classList.toggle('on', s.id === 'tab-' + name));
+  if (name === 'engine') enterEngine();
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
 const distSeg = document.getElementById('distSeg');
 for (const d of DISTANCES) {
   const b = document.createElement('button');
@@ -1278,6 +1357,411 @@ document.getElementById('copyMpn').onclick = async () => {
   catch { document.getElementById('mpnOut').select(); document.getElementById('copied').textContent = 'select and copy'; }
 };
 
+// ---------------------------------------------------------------- engine: explore the solved game like a chess engine
+// The solver's rules run here, compiled to JavaScript (engine/fightbase_engine.js, from src/engine_js.nim);
+// a values file (engine/values/<defender>-vs-<attacker>.js) holds the solved value of every position.
+// For the position on screen the engine computes the legal moves, the exact outcome distribution of every
+// pair of moves and both fighters' equilibrium mixes, the same way the solver does.
+const POSNAMES = { Long: 'Kicking range', Mid: 'Punching range', MidAngA: 'Punching range, you have the angle',
+  MidAngB: 'Punching range, he has the angle', Close: 'Elbow range', CloseAngA: 'Elbow range, you have the angle',
+  CloseAngB: 'Elbow range, he has the angle', Clinch: 'Tied up', ClinchA: 'Tied up, your grip', ClinchB: 'Tied up, his grip (headlock)',
+  BehindA: 'You are behind him', BehindB: 'He is behind you', OverA: 'He is down, you stand over him',
+  OverB: 'You are down, he stands over you', GuardA: 'On top in his guard', GuardB: 'On your back, he is in your guard',
+  MountA: 'You have the mount', MountB: 'He has the mount', BackA: 'You have his back', BackB: 'He has your back' };
+const TERMNAMES = { AKO: 'You incapacitate him', ASub: 'You finish with a choke', AEscape: 'You get away',
+  BKO: 'He incapacitates you', BSub: 'He chokes you out', Draw: 'It stops: nobody wins' };
+const TAGTEXT = { Landed: 'lands', Damaged: 'hurts', Stunned: 'stuns', Legs: 'damages the legs', Knockdown: 'knocks down',
+  Takedown: 'takes down', Stuffed: 'is sprawled on', Throw: 'throws', Grab: 'grabs hold', Angle: 'takes the angle',
+  Deflect: 'makes it miss', Countered: 'counters', Feinted: 'draws a reaction', Escaped: 'gets away', Turned: 'turns out of it',
+  Submission: 'chokes', Sweep: 'sweeps', Pass: 'passes', Escape: 'escapes' };
+const pct1 = x => (x * 100).toFixed(1) + '%';
+// The solver's ranking (playbook.nim, responses): higher expected score first, then higher guaranteed score,
+// then the solver's own action order (a stable sort over moves listed in that order). Scores closer than
+// 1e-6 count as equal (as in the solver), so rounding in the values file cannot reorder a true tie.
+const rankMoves = ms => [...ms].sort((x, y) => Math.abs(y.expected - x.expected) > 1e-6 ? y.expected - x.expected
+  : Math.abs(y.guaranteed - x.guaranteed) > 1e-6 ? y.guaranteed - x.guaranteed : 0);
+const eng = { ready: false, key: null, info: null, cur: null, history: [], sel: { a: null, b: null }, busy: false,
+  tween: null, onDone: null, lineRunning: false, rng: 1 };
+
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const el = document.createElement('script');
+    el.src = src; el.onload = res; el.onerror = () => rej(new Error('could not load ' + src));
+    document.head.appendChild(el);
+  });
+}
+async function engineLoad(key, text) {
+  const st = document.getElementById('engStatus');
+  try {
+    if (typeof fbLoad !== 'function') { st.textContent = 'Loading the rules (engine/fightbase_engine.js)…'; await loadScript('engine/fightbase_engine.js'); }
+    if (!text) {
+      window.fbValues = window.fbValues || {};
+      if (!window.fbValues[key]) { st.textContent = `Loading values (engine/values/${key}.js)…`; await loadScript(`engine/values/${key}.js`); }
+      text = JSON.stringify(window.fbValues[key]);
+    } else text = text.replace(/^\s*\(window\.fbValues[^=]*\)\[[^\]]*\]\s*=\s*/, '').replace(/;\s*$/, '');
+    const info = JSON.parse(fbLoad(text));
+    if (info.error) throw new Error(info.error);
+    Object.assign(eng, { ready: true, key, info, history: [] });
+    st.textContent = `${info.defender} vs ${info.attacker}: ${info.positions.toLocaleString()} solved positions. Pick a starting situation.`;
+    renderStarts();
+    await engineGo(info.starts[0].code, null);
+    frameCamera('side');
+  } catch (e) {
+    st.innerHTML = `Could not load the engine: ${e.message}. Build it with <code>nimble engine</code>, or load a values file below.`;
+  }
+}
+const analyse = code => { const r = JSON.parse(fbAnalyse(code)); if (r.error) throw new Error(r.error); return r; };
+const outcomesOf = (code, a, b) => JSON.parse(fbOutcomes(code, a, b));
+
+// ---- where each fighter stands for a solver position
+const isStanding = p => /^(Long|Mid|Close)/.test(p);
+function conditionPose(p, f) {
+  let q = p;
+  if (f.loaded === 'lead') q = merge(q, { hipRot: q.hipRot + 22, torsoRot: q.torsoRot + 6 });
+  if (f.cond === 'off') q = merge(q, { leanFwd: -8, leanSide: 12, drop: q.drop + 0.03, lShFlex: 30, rShFlex: 22, lShAbd: 30 });
+  if (f.cond === 'stunned') q = merge(q, { leanFwd: 14, leanSide: -8, neck: 22, drop: q.drop + 0.07, lShFlex: 12, lElbow: 60,
+    rShFlex: 12, rElbow: 70 });
+  if (f.legs) q = merge(q, { drop: q.drop + 0.05 });
+  return q;
+}
+function bake(who, base, pose) {
+  const m = fighters[who];
+  setBase(m, base); m.apply(pose);
+  const q = clonePose(m.pose);
+  if (!q.lFoot && !q.rFoot) { q.drop = PELVIS_STAND - m.pelvis.position.y; q.noGround = true; }
+  return { base: { ...base }, pose: q };
+}
+const SUPINE = { noGround: true, lFoot: null, rFoot: null, drop: 0, hipRot: 0, torsoRot: 0, leanFwd: 6, leanSide: 0, neck: 0,
+  lShFlex: 120, lShAbd: 10, lShRot: 20, lElbow: 110, rShFlex: 120, rShAbd: 10, rShRot: 20, rElbow: 115,
+  lHipFlex: 60, lHipAbd: 12, lHipRot: 0, lKnee: 100, rHipFlex: 60, rHipAbd: 12, rHipRot: 0, rKnee: 100 };
+const KNEEL = { lFoot: null, rFoot: null, hipRot: 0, torsoRot: 0, leanFwd: 22, leanSide: 0, neck: 0, drop: 0.45,
+  lHipFlex: 10, lHipAbd: 14, lHipRot: 0, lKnee: 95, rHipFlex: 10, rHipAbd: 14, rHipRot: 0, rKnee: 95, lPoint: 40, rPoint: 40,
+  lShFlex: 70, lShAbd: 5, lElbow: 60, rShFlex: 70, rShAbd: 5, rElbow: 60, lHand: 'open', rHand: 'open' };
+function sceneFor(st) {
+  const P = st.pos, top = /A$/.test(P) ? 'A' : 'B', bot = top === 'A' ? 'B' : 'A';
+  const sgn = top === 'A' ? 1 : -1;            // +x is the direction from the advantaged fighter to the other
+  const face = who => (who === 'A' ? Math.PI / 2 : -Math.PI / 2);
+  const out = {};
+  const guard = who => conditionPose(stancePose(who), st[who]);
+  if (isStanding(P)) {
+    const d = /^Long/.test(P) ? distOf('l') : /^Mid/.test(P) ? distOf('m') : distOf('s');
+    const bA = { x: -d / 2, z: 0, yaw: face('A') }, bB = { x: d / 2, z: 0, yaw: face('B') };
+    if (/Ang/.test(P)) {
+      // The fighter with the angle has stepped off the line and faces the other's side.
+      const b = top === 'A' ? bA : bB;
+      b.z = 0.42; b.x *= 0.7;
+      const o = top === 'A' ? bB : bA;
+      b.yaw = yawToward(b, o);
+    }
+    out.A = bake('A', bA, guard('A')); out.B = bake('B', bB, guard('B'));
+    return out;
+  }
+  if (/^Clinch/.test(P)) {
+    const d = distOf('c');
+    const bA = { x: -d / 2, z: 0, yaw: face('A') }, bB = { x: d / 2, z: 0, yaw: face('B') };
+    const tie = { leanFwd: 16, hipRot: -12, torsoRot: 0, lShFlex: 95, lShAbd: -12, lElbow: 80, rShFlex: 95, rShAbd: -12, rElbow: 80,
+      lHand: 'open', rHand: 'open', lFoot: { z: 0.2 }, rFoot: { z: -0.28 } };
+    const bent = { leanFwd: 42, drop: 0.14, hipRot: -5, lShFlex: 70, lShAbd: -5, lElbow: 70, rShFlex: 70, rShAbd: -5, rElbow: 70,
+      lHand: 'open', rHand: 'open', lFoot: { z: 0.12 }, rFoot: { z: -0.4 } };
+    const pose = { A: merge(guard('A'), P === 'ClinchB' ? bent : tie), B: merge(guard('B'), P === 'ClinchA' ? bent : tie) };
+    out.A = bake('A', bA, pose.A); out.B = bake('B', bB, pose.B);
+    // Hands go to the other's neck (or chest, for the one bent over), aimed by IK.
+    for (const who of ['A', 'B']) {
+      const other = who === 'A' ? 'B' : 'A', m = fighters[who];
+      setBase(fighters[other], out[other].base); fighters[other].apply(out[other].pose);
+      setBase(m, out[who].base);
+      const tgt = (P === 'Clinch' + other) ? fighters[other].world('plexus').clone() : fighters[other].world('neck').clone();
+      const p = reach(m, out[who].pose, 'lPalm', tgt, { lShFlex: [30, 150], lShAbd: [-50, 40], lElbow: [10, 140], rShFlex: [30, 150],
+        rShAbd: [-50, 40], rElbow: [10, 140] }, { eff: 'rPalm', targetW: tgt });
+      out[who] = bake(who, out[who].base, p);
+    }
+    return out;
+  }
+  if (/^Behind/.test(P)) {
+    // The one behind faces the other's back, close; arms wrapped around the chest.
+    const bTop = { x: -0.22 * sgn, z: 0, yaw: sgn > 0 ? Math.PI / 2 : -Math.PI / 2 };
+    const bBot = { x: 0.22 * sgn, z: 0, yaw: bTop.yaw };
+    out[bot] = bake(bot, bBot, merge(guard(bot), { leanFwd: 12, lShFlex: 35, lShAbd: 20, lElbow: 100, rShFlex: 35, rShAbd: 20,
+      rElbow: 100, lHand: 'open', rHand: 'open', hipRot: 0, torsoRot: 0 }));
+    const m = fighters[top];
+    setBase(fighters[bot], out[bot].base); fighters[bot].apply(out[bot].pose);
+    setBase(m, bTop);
+    const t1 = fighters[bot].world('chestL').clone(), t2 = fighters[bot].world('chestR').clone();
+    const p = reach(m, merge(guard(top), { hipRot: 0, torsoRot: 0, leanFwd: 10, lShFlex: 80, lShAbd: -30, lElbow: 70, rShFlex: 80,
+      rShAbd: -30, rElbow: 70, lHand: 'open', rHand: 'open' }), 'lPalm', t2,
+      { lShFlex: [30, 130], lShAbd: [-70, 30], lElbow: [10, 140], rShFlex: [30, 130], rShAbd: [-70, 30], rElbow: [10, 140] },
+      { eff: 'rPalm', targetW: t1 });
+    out[top] = bake(top, bTop, p);
+    return out;
+  }
+  // Ground. The fighter underneath lies with the feet toward the other (on the back), or face down (back taken).
+  const prone = /^Back/.test(P);
+  const botBase = prone ? { x: 0.05 * sgn, z: 0, yaw: sgn > 0 ? Math.PI / 2 : -Math.PI / 2, tilt: Math.PI / 2, y: 0.1 }
+    : { x: 0.25 * sgn, z: 0, yaw: sgn > 0 ? -Math.PI / 2 : Math.PI / 2, tilt: -Math.PI / 2, y: 0.11 };
+  let botPose = merge(STANCE, SUPINE);
+  if (/^Mount/.test(P) || prone) botPose = merge(botPose, { lHipFlex: 8, rHipFlex: 8, lKnee: 15, rKnee: 15, lHipAbd: 8, rHipAbd: 8 });
+  if (/^Guard/.test(P)) botPose = merge(botPose, { lHipFlex: 70, rHipFlex: 70, lHipAbd: 38, rHipAbd: 38, lKnee: 105, rKnee: 105 });
+  if (prone) botPose = merge(botPose, { lShFlex: 150, rShFlex: 150, lElbow: 120, rElbow: 120, leanFwd: -15 });
+  out[bot] = bake(bot, botBase, botPose);
+  const botM = fighters[bot];
+  setBase(botM, out[bot].base); botM.apply(out[bot].pose);
+  const pel = botM.pelvis.getWorldPosition(new THREE.Vector3());
+  const yawTop = sgn > 0 ? Math.PI / 2 : -Math.PI / 2;
+  let topPose, want;                                  // want: where the top fighter's pelvis goes (x)
+  if (/^Over/.test(P)) {
+    topPose = merge(guard(top), { leanFwd: 16, drop: 0.12 });
+    out[top] = bake(top, { x: -0.45 * sgn, z: 0, yaw: yawTop }, topPose);
+    return out;
+  }
+  if (/^Guard/.test(P)) { topPose = merge(STANCE, KNEEL); want = pel.x - 0.4 * sgn; }
+  else if (/^Mount/.test(P)) {
+    topPose = merge(STANCE, KNEEL, ); topPose = merge(topPose, { lHipAbd: 42, rHipAbd: 42, lHipFlex: 35, rHipFlex: 35, lKnee: 125,
+      rKnee: 125, leanFwd: 12, lShFlex: 60, rShFlex: 60, lElbow: 70, rElbow: 70, lHand: 'fist', rHand: 'fist' });
+    want = pel.x + 0.12 * sgn;
+  } else {
+    topPose = merge(merge(STANCE, KNEEL), { lHipAbd: 40, rHipAbd: 40, lHipFlex: 30, rHipFlex: 30, lKnee: 125, rKnee: 125,
+      leanFwd: 30, lShFlex: 95, lShAbd: -35, lElbow: 120, rShFlex: 95, rShAbd: -35, rElbow: 120 });
+    want = pel.x + 0.05 * sgn;
+  }
+  // Place the top fighter so the pelvis lands where wanted (two passes: the pelvis sits off the base point).
+  let base = { x: want, z: 0, yaw: yawTop };
+  let baked = bake(top, base, topPose);
+  const tp = fighters[top].pelvis.getWorldPosition(new THREE.Vector3());
+  base = { ...base, x: base.x + (want - tp.x) };
+  out[top] = bake(top, base, topPose);
+  return out;
+}
+function terminalScene(term, st) {
+  // Show who ends up where: the loser on the ground, or the escapee walking away.
+  if (term === 'AEscape') {
+    const s = sceneFor({ ...st, pos: 'Long' });
+    s.A = bake('A', { x: -2.4, z: 0.3, yaw: -Math.PI / 2 }, merge(stancePose('A'), { leanFwd: 15 }));
+    return s;
+  }
+  if (term === 'Draw') return sceneFor({ ...st, pos: 'Long' });
+  const loserDown = term.startsWith('A') ? 'OverA' : 'OverB';
+  const s = sceneFor({ ...st, pos: loserDown });
+  const loser = term.startsWith('A') ? 'B' : 'A';
+  s[loser] = bake(loser, s[loser].base, merge(s[loser].pose, { lHipFlex: 5, rHipFlex: 5, lKnee: 10, rKnee: 10, lShFlex: 40,
+    rShFlex: 60, lElbow: 20, rElbow: 30, lShAbd: 40, rShAbd: 30 }));
+  return s;
+}
+function showScene(sc, animate = true) {
+  const from = { A: { base: baseOf(A), pose: clonePose(A.pose) }, B: { base: baseOf(B), pose: clonePose(B.pose) } };
+  if (!animate) { for (const w of ['A', 'B']) { setBase(fighters[w], sc[w].base); fighters[w].apply(sc[w].pose); } return Promise.resolve(); }
+  return new Promise(res => { eng.tween = { from, to: sc, t: 0, dur: 0.55, done: res }; });
+}
+const baseOf = m => ({ x: m.root.position.x, z: m.root.position.z, y: m.root.position.y, yaw: m.root.rotation.y, tilt: m.root.rotation.x });
+function stepTween(dt) {
+  const tw = eng.tween;
+  if (!tw) return;
+  tw.t += dt;
+  const f = smooth(clamp(tw.t / tw.dur, 0, 1));
+  for (const w of ['A', 'B']) {
+    const a = tw.from[w], b = tw.to[w];
+    const yaw = a.base.yaw + Math.atan2(Math.sin(b.base.yaw - a.base.yaw), Math.cos(b.base.yaw - a.base.yaw)) * f;
+    setBase(fighters[w], { x: lerp(a.base.x, b.base.x, f), z: lerp(a.base.z, b.base.z, f), y: lerp(a.base.y || 0, b.base.y || 0, f),
+      yaw, tilt: lerp(a.base.tilt || 0, b.base.tilt || 0, f) });
+    fighters[w].apply(f >= 1 ? b.pose : lerpPose(a.pose, b.pose, f));
+  }
+  if (tw.t >= tw.dur) { eng.tween = null; tw.done(); }
+}
+
+// ---- moving through the game
+function engineGo(code, how, animate = false) {
+  const a = analyse(code);
+  eng.cur = a;
+  if (how) eng.history.push(how);
+  eng.sel = { a: null, b: null };
+  // Default selection: the engine's best move and his most likely reply.
+  const moves = rankMoves(a.A.moves);
+  eng.sel.a = moves[0].action;
+  eng.sel.b = [...a.B.moves].sort((x, y) => y.mix - x.mix)[0].action;
+  renderEngine();
+  const st = { pos: a.pos, A: a.A, B: a.B };
+  return showScene(sceneFor(st), animate);
+}
+function stateOf(a) { return { pos: a.pos, A: a.A, B: a.B }; }
+async function playOutcome(o) {
+  if (eng.busy) return;
+  eng.busy = true;
+  const from = eng.cur, aAct = eng.sel.a, bAct = eng.sel.b;
+  try {
+    await animateBeat(from, aAct, bAct, o);
+    const how = { from: from.code, pos: from.pos, a: aAct, b: bAct, p: o.p, text: narrate(o, aAct, bAct),
+      value: from.value, after: o.value, terminal: o.terminal || null };
+    if (o.terminal) {
+      eng.history.push(how);
+      eng.cur = { ...from, terminal: o.terminal };
+      renderEngine();
+      await showScene(terminalScene(o.terminal, stateOf(from)));
+      frameCamera('side');
+    } else {
+      await engineGo(o.state.code, how, true);
+    }
+  } finally { eng.busy = false; }
+}
+function narrate(o, a, b) {
+  const part = (who, tags, act) => {
+    const verbs = tags.map(t => TAGTEXT[t] || t.toLowerCase());
+    return verbs.length ? `${who} ${act}: ${verbs.join(', ')}` : '';
+  };
+  const s = [part('You', o.tagsA, a), part('He', o.tagsB, b)].filter(Boolean).join('; ');
+  return s || 'nothing decisive';
+}
+// One beat in 3D: the techniques are animated where the viewer has them, with the solver's outcome deciding
+// what lands; everything else is shown as a move to the next position.
+async function animateBeat(from, aAct, bAct, o) {
+  const animatable = isStanding(from.pos) && (ACTIONS[aAct] || aAct === 'Stand') && (ACTIONS[bAct] || bAct === 'Stand');
+  log(`You ${aAct} · He ${bAct} → ${narrate(o, aAct, bAct)}`, '#f0b429');
+  if (!animatable) {
+    if (o.tagsA.includes('Landed')) flash(fighters.B.world('head').clone(), 0xffd166);
+    if (o.tagsB.includes('Landed')) flash(fighters.A.world('head').clone(), 0xffd166);
+    return;
+  }
+  const code = /^Long/.test(from.pos) ? 'l' : /^Mid/.test(from.pos) ? 'm' : 's';
+  const saved = { dist: state.dist, mode: state.mode };
+  state.dist = code;
+  timeline = buildTimeline([{ A: aAct, B: bAct }]);
+  timeline.forced = { A: o.tagsA.includes('Landed'), B: o.tagsB.includes('Landed') };
+  timeline.silent = true;
+  state.mode = 'anim'; state.t = 0; state.playing = true;
+  const loopBox = document.getElementById('loop'), loopWas = loopBox.checked;
+  loopBox.checked = false;
+  await new Promise(res => { eng.onDone = res; });
+  loopBox.checked = loopWas;
+  state.dist = saved.dist; state.mode = 'engine';
+}
+function sampleIndex(ws) {
+  // Small deterministic generator so a "best line" can be replayed.
+  eng.rng = (eng.rng * 1103515245 + 12345) % 2147483648;
+  let r = (eng.rng / 2147483648) * ws.reduce((s, x) => s + x, 0);
+  for (let i = 0; i < ws.length; i++) { r -= ws[i]; if (r <= 0) return i; }
+  return ws.length - 1;
+}
+async function bestLine() {
+  if (eng.lineRunning) { eng.lineRunning = false; return; }
+  eng.lineRunning = true;
+  document.getElementById('engLine').textContent = 'Stop';
+  const sampleB = document.getElementById('engSampleB').checked, sampleO = document.getElementById('engSampleO').checked;
+  try {
+    for (let k = 0; k < 14 && eng.lineRunning && !eng.cur.terminal; k++) {
+      const moves = rankMoves(eng.cur.A.moves);
+      eng.sel.a = moves[0].action;
+      const bm = eng.cur.B.moves;
+      eng.sel.b = sampleB ? bm[sampleIndex(bm.map(m => m.mix))].action : [...bm].sort((x, y) => y.mix - x.mix)[0].action;
+      renderEngine();
+      const outs = outcomesOf(eng.cur.code, eng.sel.a, eng.sel.b);
+      const o = sampleO ? outs[sampleIndex(outs.map(x => x.p))] : outs[0];
+      await playOutcome(o);
+      await new Promise(r => setTimeout(r, 250 / state.speed));
+    }
+  } finally { eng.lineRunning = false; document.getElementById('engLine').textContent = 'Play the best line ▶'; }
+}
+function engineBack() {
+  if (eng.busy || !eng.history.length) return;
+  const h = eng.history.pop();
+  engineGo(h.from, null, true);
+}
+
+// ---- panel
+function fighterStats(f, dl) {
+  const pips = Array.from({ length: dl }, (_, i) => `<span class="pip${i < f.dmg ? ' on' : ''}"></span>`).join('');
+  const cond = { ok: 'set', off: 'off balance', stunned: 'stunned' }[f.cond];
+  return `<span class="pips" title="damage ${f.dmg} of ${dl} (the ${dl}th incapacitates)">${pips}</span>
+    <span class="tag2 ${f.cond}">${cond}</span><span class="tag2">${f.loaded} side loaded</span>${f.legs ? '<span class="tag2 stunned">legs hurt</span>' : ''}`;
+}
+function renderStarts() {
+  const el = document.getElementById('engStarts');
+  el.innerHTML = '';
+  for (const s of eng.info.starts) {
+    const b = document.createElement('button'); b.textContent = s.title; b.title = s.situation;
+    b.onclick = async () => {
+      if (eng.busy || eng.lineRunning) return;
+      eng.history = []; logEl.textContent = '';
+      await engineGo(s.code, null, true);
+      frameCamera('side');
+    };
+    el.appendChild(b);
+  }
+}
+function renderEngine() {
+  const a = eng.cur, dl = eng.info.damageLevels;
+  const v = a.terminal ? (eng.info && ['AKO', 'ASub', 'AEscape'].includes(a.terminal) ? 1 : a.terminal === 'Draw' ? 0.5 : 0) : a.value;
+  document.getElementById('engEval').style.setProperty('--v', v);
+  document.getElementById('engEvalTxt').textContent = a.terminal ? TERMNAMES[a.terminal] : `P(safe) ${pct1(v)}`;
+  document.getElementById('engPos').innerHTML = a.terminal ? `<b>${TERMNAMES[a.terminal]}</b>` :
+    `<div class="pname">${POSNAMES[a.pos] || a.pos}</div>
+     <div class="statrow"><span class="who a">You</span>${fighterStats(a.A, dl)}</div>
+     <div class="statrow"><span class="who b">Him</span>${fighterStats(a.B, dl)}</div>`;
+  document.getElementById('hudLeft').textContent = a.terminal ? TERMNAMES[a.terminal] :
+    `${POSNAMES[a.pos] || a.pos} · P(safe) ${pct1(a.value)}`;
+  document.getElementById('hudRight').textContent = `engine · ${eng.info.defender} vs ${eng.info.attacker}`;
+  const mv = document.getElementById('engMoves'), rp = document.getElementById('engReplies'), oc = document.getElementById('engOutcomes');
+  document.getElementById('tab-engine').classList.toggle('over', !!a.terminal);
+  if (a.terminal) { mv.innerHTML = ''; rp.innerHTML = ''; oc.innerHTML = ''; renderHistory(); return; }
+  const moves = rankMoves(a.A.moves);
+  const best = moves[0].expected;
+  mv.innerHTML = `<tr><th>Your move</th><th title="P(safe) against his optimal mix">Expected</th>
+    <th title="P(safe) if he knew it was coming and picked his best reply">If he reads it</th><th title="How often optimal play uses it">Played</th></tr>` +
+    moves.map(m => `<tr data-a="${m.action}" class="${m.action === eng.sel.a ? 'sel' : ''}">
+      <td>${m.action}</td><td class="n"><span class="bar" style="--w:${Math.max(0, 1 - (best - m.expected) * 8)}"></span>${pct1(m.expected)}</td>
+      <td class="n" title="his best reply: ${m.punishedBy}">${pct1(m.guaranteed)} <span class="muted2">${m.punishedBy}</span></td>
+      <td class="n">${m.mix > 0.005 ? (m.mix * 100).toFixed(0) + '%' : ''}</td></tr>`).join('');
+  mv.querySelectorAll('tr[data-a]').forEach(tr => tr.onclick = () => { eng.sel.a = tr.dataset.a; renderEngine(); });
+  const ai = a.A.moves.findIndex(m => m.action === eng.sel.a);
+  rp.innerHTML = [...a.B.moves].map((m, j) => ({ ...m, j })).sort((x, y) => y.mix - x.mix || x.action.localeCompare(y.action))
+    .map(m => `<button data-b="${m.action}" class="${m.action === eng.sel.b ? 'on' : ''} ${m.mix > 0.005 ? 'played' : ''}"
+      title="P(safe) if he does this: ${pct1(a.A.moves[ai].vs[m.j])}">${m.action}${m.mix > 0.005 ? ` <b>${(m.mix * 100).toFixed(0)}%</b>` : ''}
+      <span class="muted2">${pct1(a.A.moves[ai].vs[m.j])}</span></button>`).join('');
+  rp.querySelectorAll('button').forEach(b => b.onclick = () => { eng.sel.b = b.dataset.b; renderEngine(); });
+  const outs = outcomesOf(a.code, eng.sel.a, eng.sel.b);
+  oc.innerHTML = outs.slice(0, 12).map((o, i) => `<tr data-i="${i}"><td class="n">${pct1(o.p)}</td><td>${narrate(o, eng.sel.a, eng.sel.b)}</td>
+      <td>${o.terminal ? '<b>' + TERMNAMES[o.terminal] + '</b>' : (POSNAMES[o.state.pos] || o.state.pos) + stateDelta(a, o.state)}</td>
+      <td class="n">${pct1(o.value)}</td></tr>`).join('') +
+    (outs.length > 12 ? `<tr><td colspan="4" class="muted2">${outs.length - 12} less likely results not shown</td></tr>` : '');
+  oc.querySelectorAll('tr[data-i]').forEach(tr => tr.onclick = () => playOutcome(outs[+tr.dataset.i]));
+  eng.outs = outs;
+  renderHistory();
+}
+function stateDelta(a, s) {
+  const bits = [];
+  for (const [w, label] of [['A', 'you'], ['B', 'him']]) {
+    if (s[w].dmg > a[w].dmg) bits.push(`${label} +${s[w].dmg - a[w].dmg} dmg`);
+    if (s[w].cond !== 'ok') bits.push(`${label} ${s[w].cond === 'off' ? 'off balance' : 'stunned'}`);
+    if (s[w].legs && !a[w].legs) bits.push(`${label} legs hurt`);
+  }
+  return bits.length ? ` <span class="muted2">(${bits.join(', ')})</span>` : '';
+}
+function renderHistory() {
+  const el = document.getElementById('engHistory');
+  el.innerHTML = eng.history.map((h, i) => `<li><b>${h.a}</b> / ${h.b} <span class="muted2">(${pct1(h.p)})</span> → ${h.text}
+    <span class="muted2">· P(safe) ${pct1(h.value)} → ${pct1(h.after)}</span></li>`).join('') || '<li class="muted2">No moves yet.</li>';
+}
+function engineSample() {
+  if (!eng.outs || !eng.outs.length) return;
+  playOutcome(eng.outs[sampleIndex(eng.outs.map(o => o.p))]);
+}
+function enterEngine() {
+  state.mode = 'engine'; state.playing = false;
+  if (!eng.ready) {
+    const key = `${document.getElementById('engDef').value}-vs-${document.getElementById('engAtt').value}`;
+    engineLoad(key);
+  } else if (eng.cur) showScene(sceneFor(stateOf(eng.cur)), false);
+}
+document.getElementById('engLoad').onclick = () => {
+  if (eng.busy || eng.lineRunning) return;
+  eng.ready = false;
+  engineLoad(`${document.getElementById('engDef').value}-vs-${document.getElementById('engAtt').value}`);
+};
+document.getElementById('engFile').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  engineLoad(f.name.replace(/\.(js|json)$/, ''), await f.text());
+};
+document.getElementById('engLine').onclick = bestLine;
+document.getElementById('engBack').onclick = engineBack;
+document.getElementById('engPlay').onclick = engineSample;
+
 // ---------------------------------------------------------------- main loop
 const clock = new THREE.Clock();
 function frame() {
@@ -1290,7 +1774,9 @@ function frame() {
       else { state.t = timeline.dur; state.playing = false; }
     }
     renderAt(state.t, dt * state.speed, true, prev);
+    if (!state.playing && eng.onDone) { const f = eng.onDone; eng.onDone = null; f(); }
   }
+  if (state.mode === 'engine') stepTween(dt * state.speed);
   for (let i = flashes.length - 1; i >= 0; i--) {
     const f = flashes[i]; f.age += dt;
     f.s.scale.setScalar(1 + f.age * 8); f.s.material.opacity = Math.max(0, 0.9 - f.age * 3);
@@ -1316,6 +1802,12 @@ frameCamera('side');
 if (params.get('mpn')) { try { loadScene(params.get('mpn')); } catch (e) { document.getElementById('mpnErr').textContent = e.message; } }
 syncSliders();
 frame();
+if (params.get('engine')) {
+  const [d, a] = params.get('engine').split('-vs-');
+  if (d) document.getElementById('engDef').value = d;
+  if (a) document.getElementById('engAtt').value = a;
+  showTab('engine');
+}
 
 // Test and scripting hook.
 window.viewer = {
@@ -1324,7 +1816,7 @@ window.viewer = {
   load(seq, dist) { document.getElementById('combo').value = seq; if (dist) { state.dist = dist; syncSeg(distSeg, dist, 'n'); } rebuild(false); },
   seek(t) { state.playing = false; state.t = t; renderAt(t); },
   play() { state.playing = true; },
-  setPreset, frameCamera,
+  setPreset, frameCamera, eng, engineLoad, engineGo, playOutcome, bestLine, showTab, sceneFor, outcomesOf, analyse,
   render() { renderer.render(scene, camera); },
   world(who, name) { return fighters[who].world(name).toArray(); },
   soles(who) { const m = fighters[who]; return ['lHeel', 'lToe', 'rHeel', 'rToe'].map(n => m.world(n).y); },

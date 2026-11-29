@@ -356,24 +356,24 @@ when isMainModule:
 
   echo "1. Neutral stance:"
   let neutral = createNeutralPose()
-  let neutralMPN = poseToMPN(neutral)
-  echo "   MPN: ", neutralMPN
+  let neutralStr = poseToMPN(neutral)
+  echo "   MPN: ", neutralStr
   echo ""
 
   echo "2. Jab position:"
   let jab = createJabPose()
-  let jabMPN = poseToMPN(jab)
-  echo "   MPN: ", jabMPN
+  let jabStr = poseToMPN(jab)
+  echo "   MPN: ", jabStr
   echo ""
 
   echo "3. Round kick:"
   let kick = createRoundKickPose()
-  let kickMPN = poseToMPN(kick)
-  echo "   MPN: ", kickMPN
+  let kickStr = poseToMPN(kick)
+  echo "   MPN: ", kickStr
   echo ""
 
   echo "4. Parse and reconstruct:"
-  let parsed = mpnToPose(jabMPN)
+  let parsed = mpnToPose(jabStr)
   echo "   Reconstructed jab lean: ", parsed.leanForwardBack, "°"
   echo "   Reconstructed hip rotation: ", parsed.hipRotation, "°"
   echo "   Reconstructed left elbow: ", parsed.leftElbowBend, "°"

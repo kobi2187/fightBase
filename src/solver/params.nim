@@ -387,9 +387,10 @@ proc applyJson*(p: var Params, j: JsonNode) =
     else:
       raise newException(ValueError, "parameter " & key & " must be a number")
 
-proc loadParams*(path: string): Params =
-  result = defaultParams()
-  result.applyJson(parseFile(path))
+when not defined(js):
+  proc loadParams*(path: string): Params =
+    result = defaultParams()
+    result.applyJson(parseFile(path))
 
 proc describe*(p: Params): string =
   var lines: seq[string]

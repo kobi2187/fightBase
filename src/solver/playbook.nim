@@ -147,9 +147,14 @@ proc responses*(g: Game, sol: Solution, s: int): seq[ResponseScore] =
     result.add ResponseScore(action: g.act(wA, s, i), expected: beatValue(g, s, e),
                              guaranteed: beatValue(g, s, worst),
                              mix: sol.strat[wA][oa + i])
+  # Moves in the optimal mix all score the position's value against his mix
+  # (equilibrium indifference), up to float noise. Among moves that equal to
+  # within 1e-6, prefer the one that is safer if he reads it, then keep the
+  # action order, instead of letting ~1e-12 noise decide.
   result.sort(proc(x, y: ResponseScore): int =
-    let c = cmp(y.expected, x.expected)
-    if c != 0: c else: cmp(y.guaranteed, x.guaranteed))
+    if abs(x.expected - y.expected) > 1e-6: cmp(y.expected, x.expected)
+    elif abs(x.guaranteed - y.guaranteed) > 1e-6: cmp(y.guaranteed, x.guaranteed)
+    else: 0)
 
 proc attackAnswers*(g: Game, sol: Solution, s: int, top = 3): seq[AttackAnswer] =
   let m = g.nActs(wA, s)
@@ -583,6 +588,25 @@ proc tablebase*(g: Game, sol: Solution, top = 3): JsonNode =
   var poss = newJArray()
   for p in Pos: poss.add %p.name
   %*{"actions": acts, "positions": poss, "rows": rows}
+
+proc valuesData*(g: Game, sol: Solution, defender, attacker: string): JsonNode =
+  ## The solved value of every reachable position, keyed by its state code
+  ## (`encode`). With the rules compiled to JavaScript (src/engine_js.nim),
+  ## this is all the 3D viewer's Engine tab needs: moves, outcome
+  ## distributions and both mixed strategies are recomputed exactly from it,
+  ## position by position.
+  var values = newJArray()
+  for s in 0 ..< g.states.len:
+    values.add %[%encode(g.states[s], g.dims), %(round(sol.value[s] * 1e6) / 1e6)]
+  var starts = newJArray()
+  for sc in scenarios:
+    if g.stateId(sc.state) >= 0:
+      starts.add %*{"code": encode(canonical(sc.state), g.dims), "scenario": sc.id,
+                    "title": sc.title, "situation": sc.situation}
+  %*{"format": "fightbase-values-1", "defender": defender, "attacker": attacker,
+     "mode": $g.mode, "damageLevels": g.dims.damageLevels,
+     "exploitability": sol.worstExploitability, "effectiveParams": g.params.toJson,
+     "starts": starts, "values": values}
 
 proc topResponse*(g: Game, sol: Solution, s: int): (Action, float) =
   let r = responses(g, sol, s)

@@ -30,6 +30,11 @@ Commands
   calibrate     Sport mode: fit the global knobs to UFC outcome statistics.
   params        Print (or write) every model parameter as JSON.
   export        Write every solved position and strategy as JSON.
+  engine        Write the values file for the 3D viewer's Engine tab (the solved
+                value of every position; the viewer recomputes moves and
+                outcomes with the rules compiled to JavaScript). --a, --b;
+                --out FILE (.js or .json; default engine/values/<a>-vs-<b>.js);
+                --a all writes every defender/attacker pair.
 
 Options
   --a NAME / --b NAME     profiles: defenders trained, untrained; attackers
@@ -335,6 +340,31 @@ proc cmdExport(o: Opts) =
   writeFile(o.outFile, $doc)
   echo &"Wrote {g.states.len} positions to {o.outFile}"
 
+proc cmdEngine(o: Opts) =
+  var pairs: seq[(string, string)]
+  if o.a == "all":
+    for d in ["trained", "untrained"]:
+      for a in ["brawler", "striker", "grappler"]: pairs.add (d, a)
+  else: pairs.add (o.a, o.b)
+  for (d, a) in pairs:
+    var oo = o
+    oo.a = d
+    oo.b = a
+    let st = setup(oo, scenarioStates())
+    let g = build(st)
+    var sol = solveGame(g, o.tol)
+    certify(g, sol)
+    let path = if o.outFile.len > 0 and pairs.len == 1 and o.outFile.splitFile.ext in [".js", ".json"]: o.outFile
+               else: (if o.outFile.len > 0: o.outFile else: "engine/values") / &"{d}-vs-{a}.js"
+    createDir(path.parentDir)
+    let doc = $valuesData(g, sol, d, a)
+    # A .js file registers itself, so the viewer can load it from disk (file://),
+    # where fetching JSON is blocked; a .json file is the bare document.
+    if path.endsWith(".js"):
+      writeFile(path, &"(window.fbValues = window.fbValues || {{}})[\"{d}-vs-{a}\"] = {doc};\n")
+    else: writeFile(path, doc)
+    echo &"Wrote {g.states.len} positions to {path} ({getFileSize(path) div 1024} KiB, exploitability {sol.worstExploitability:.1e})"
+
 proc cmdDeep(o: Opts) =
   var cfg = o.deep
   if o.outFile.len > 0: cfg.outDir = o.outFile
@@ -421,6 +451,7 @@ when isMainModule:
     of "calibrate": cmdCalibrate(o)
     of "params": cmdParams(o)
     of "export": cmdExport(o)
+    of "engine": cmdEngine(o)
     of "", "help": echo usage
     else: raise newException(ValueError, "unknown command: " & o.cmd)
   except ValueError, KeyError, IOError, OSError:
