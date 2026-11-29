@@ -91,6 +91,37 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
   await pg.waitForTimeout(300);
   const overflow = await pg.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(overflow <= 0, `no horizontal scroll on a phone (${overflow}px)`);
+  // Engine tab: the solver's rules in JavaScript over the solved values.
+  await pg.setViewportSize({ width: 1100, height: 700 });
+  await pg.evaluate(() => window.viewer.showTab('engine'));
+  await pg.waitForFunction(() => window.viewer.eng.ready, null, { timeout: 60000 });
+  const e = await pg.evaluate(async () => {
+    const v = window.viewer, out = { starts: [] };
+    for (const s of v.eng.info.starts) {
+      await v.engineGo(s.code, null, false);
+      const a = v.eng.cur;
+      const best = Math.max(...a.A.moves.map(m => m.expected));
+      const mixed = a.A.moves.reduce((t, m) => t + m.mix * m.expected, 0);
+      const outs = v.outcomesOf(a.code, v.eng.sel.a, v.eng.sel.b);
+      const finite = ['A', 'B'].every(w => v.world(w, 'head').every(Number.isFinite));
+      out.starts.push({ pos: a.pos, value: a.value, best, mixed, psum: outs.reduce((t, o) => t + o.p, 0), finite,
+        lowHead: Math.min(v.world('A', 'head')[1], v.world('B', 'head')[1]) });
+    }
+    return out;
+  });
+  for (const s of e.starts) {
+    check(Math.abs(s.best - s.value) < 2e-3 && Math.abs(s.mixed - s.value) < 2e-3,
+      `engine ${s.pos}: best move ${s.best.toFixed(4)} and optimal mix ${s.mixed.toFixed(4)} equal the solved value ${s.value.toFixed(4)}`);
+    check(Math.abs(s.psum - 1) < 1e-9, `engine ${s.pos}: outcome probabilities sum to 1`);
+    check(s.finite && s.lowHead > 0.05, `engine ${s.pos}: scene drawn, heads above the floor (${s.lowHead.toFixed(2)})`);
+  }
+  await pg.evaluate(() => { window.viewer.state.speed = 4; });
+  await pg.click('#engStarts button:nth-child(1)');
+  await pg.waitForTimeout(800);
+  await pg.click('#engLine');
+  await pg.waitForFunction(() => !window.viewer.eng.lineRunning, null, { timeout: 120000 });
+  const line = await pg.$$eval('#engHistory li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
+  check(line.length > 0 && !/No moves/.test(line[0]), `best line plays (${line.length} beats: ${line[0]} …)`);
   check(errs.length === 0, `no page errors ${JSON.stringify(errs)}`);
   await b.close();
   console.log(fails.length ? `${fails.length} FAILED` : 'all passed');

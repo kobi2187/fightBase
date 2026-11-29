@@ -34,3 +34,8 @@ task playbook, "Regenerate the static self-defense playbook in docs/playbook":
 task deep, "Run the full deep analysis (hours; all cores; resumable) into docs/playbook":
   exec "nim c -d:release --hints:off -o:bin/fightsolve src/fightsolve.nim"
   exec "bin/fightsolve deep"
+
+task engine, "Build the 3D viewer's Engine tab: the rules compiled to JavaScript and every matchup's values":
+  exec "nim js -d:release --hints:off -o:engine/fightbase_engine.js src/engine_js.nim"
+  exec "nim c -d:release --hints:off -o:bin/fightsolve src/fightsolve.nim"
+  exec "bin/fightsolve engine --a all"

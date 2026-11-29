@@ -34,3 +34,9 @@ jobs:
 
       - name: Solver smoke run
         run: bin/fightsolve solve --pos Mid --damage-levels 2 --quiet
+
+      - name: Engine tab is up to date and consistent
+        run: |
+          nim js -d:release --hints:off -o:engine/fightbase_engine.js src/engine_js.nim
+          git diff --stat --exit-code engine/fightbase_engine.js || (echo "engine/fightbase_engine.js is stale: run nimble engine" && exit 1)
+          node tests/engine/check_engine.js

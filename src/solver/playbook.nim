@@ -584,6 +584,25 @@ proc tablebase*(g: Game, sol: Solution, top = 3): JsonNode =
   for p in Pos: poss.add %p.name
   %*{"actions": acts, "positions": poss, "rows": rows}
 
+proc valuesData*(g: Game, sol: Solution, defender, attacker: string): JsonNode =
+  ## The solved value of every reachable position, keyed by its state code
+  ## (`encode`). With the rules compiled to JavaScript (src/engine_js.nim),
+  ## this is all the 3D viewer's Engine tab needs: moves, outcome
+  ## distributions and both mixed strategies are recomputed exactly from it,
+  ## position by position.
+  var values = newJArray()
+  for s in 0 ..< g.states.len:
+    values.add %[%encode(g.states[s], g.dims), %(round(sol.value[s] * 1e6) / 1e6)]
+  var starts = newJArray()
+  for sc in scenarios:
+    if g.stateId(sc.state) >= 0:
+      starts.add %*{"code": encode(canonical(sc.state), g.dims), "scenario": sc.id,
+                    "title": sc.title, "situation": sc.situation}
+  %*{"format": "fightbase-values-1", "defender": defender, "attacker": attacker,
+     "mode": $g.mode, "damageLevels": g.dims.damageLevels,
+     "exploitability": sol.worstExploitability, "effectiveParams": g.params.toJson,
+     "starts": starts, "values": values}
+
 proc topResponse*(g: Game, sol: Solution, s: int): (Action, float) =
   let r = responses(g, sol, s)
   (r[0].action, r[0].expected)
