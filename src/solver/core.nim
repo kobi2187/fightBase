@@ -47,6 +47,8 @@ type
     pClinchB
     pBehindA     ## A is behind B, standing (bear hug, rear choke attempt)
     pBehindB
+    pArmA        ## standing, A controls B's arm (wrist/elbow control, trapped arm, overhook)
+    pArmB
     pOverA       ## A standing over B, who is down
     pOverB
     pGuardA      ## A on top inside B's guard
@@ -92,13 +94,20 @@ type
     # footwork
     aAdvance, aRetreat, aCircle, aFlee
     # defence and timing
-    aCover, aSlip, aParry, aCounter, aFeint
+    aCover, aSlip, aParry, aCounter, aFeint,
+    aRedirect,     ## blend with a committed attack and take the arm (aikido, hapkido)
+    aBlockStrike   ## defend and hit in the same beat (krav maga, wing chun)
     # strikes
     aFingerJab, aJab, aCross, aHook, aHaymaker, aBodyHook, aElbow,
     aGroinKick, aObliqueKick, aLowKick, aRoundKick, aTeep, aKnee,
-    aHeadbutt, aStomp
+    aHeadbutt, aStomp,
+    aPalmStrike,   ## palm heel to the chin/nose (krav maga, hapkido, aikido atemi)
+    aChainPunch    ## rapid straight punches on the centre line (wing chun)
     # grappling
-    aPush, aGrab, aShoot, aSprawl, aPummel, aThrow, aBreak, aChoke, aTurn
+    aPush, aGrab, aShoot, aSprawl, aPummel, aThrow, aBreak, aChoke, aTurn,
+    aTrap,         ## pin an arm (wing chun pak/lap sao, krav maga) -> arm control
+    aTrip,         ## off-balancing trip/reap (judo ashi-waza, aikido irimi)
+    aJointLock     ## wrist/elbow lock (aikido, hapkido, judo kansetsu)
     # one fighter down
     aFollow, aBackOff, aGetUp, aUpkick
     # ground
@@ -129,6 +138,9 @@ type
     downZone*: VulnerabilityZone ## target when the opponent is stunned/bent over or down
 
 const
+  ## Bump whenever the rules, positions or actions change meaning: cached deep
+  ## results and exported values are tied to it.
+  modelVersion* = "2-arts-armcontrol"
   defaultDims* = Dims(damageLevels: 4)
 
   nz = vzCenterMass  ## "no specific target"
@@ -138,6 +150,8 @@ const
     aCover: TechSpec(), aSlip: TechSpec(), aParry: TechSpec(),
     aCounter: TechSpec(mech: mkLinear, side: sdLead, speed: 3, zone: vzNose, downZone: vzNose),
     aFeint: TechSpec(),
+    aRedirect: TechSpec(speed: 2),
+    aBlockStrike: TechSpec(mech: mkLinear, side: sdLead, speed: 3, zone: vzNose, downZone: vzNose),
     aFingerJab: TechSpec(mech: mkWhip, side: sdLead, speed: 4, zone: vzEyes, downZone: vzEyes),
     aJab: TechSpec(mech: mkLinear, side: sdLead, speed: 3, zone: vzNose, downZone: vzNose),
     aCross: TechSpec(mech: mkRotational, side: sdRear, speed: 2, zone: vzJaw, downZone: vzJaw),
@@ -153,10 +167,13 @@ const
     aKnee: TechSpec(mech: mkRotational, side: sdRear, speed: 2, zone: vzGroin, downZone: vzNose),
     aHeadbutt: TechSpec(mech: mkLinear, side: sdNone, speed: 3, zone: vzNose, downZone: vzNose),
     aStomp: TechSpec(mech: mkDrop, side: sdRear, speed: 2, zone: vzFoot, downZone: vzJaw),
+    aPalmStrike: TechSpec(mech: mkLinear, side: sdRear, speed: 3, zone: vzJaw, downZone: vzNose),
+    aChainPunch: TechSpec(mech: mkLinear, side: sdNone, speed: 4, zone: vzNose, downZone: vzNose),
     aPush: TechSpec(mech: mkPush, side: sdNone, speed: 2, zone: nz, downZone: nz),
     aGrab: TechSpec(speed: 2), aShoot: TechSpec(speed: 2), aSprawl: TechSpec(),
     aPummel: TechSpec(), aThrow: TechSpec(speed: 1), aBreak: TechSpec(speed: 1),
     aChoke: TechSpec(), aTurn: TechSpec(speed: 1),
+    aTrap: TechSpec(speed: 3), aTrip: TechSpec(speed: 2), aJointLock: TechSpec(speed: 1),
     aFollow: TechSpec(), aBackOff: TechSpec(), aGetUp: TechSpec(),
     aUpkick: TechSpec(mech: mkLinear, side: sdRear, speed: 2, zone: vzJaw, downZone: vzJaw),
     aPound: TechSpec(mech: mkDrop, side: sdNone, speed: 2, zone: vzJaw, downZone: vzJaw),
@@ -165,14 +182,16 @@ const
 
   Strikes* = {aCounter, aFingerJab, aJab, aCross, aHook, aHaymaker, aBodyHook,
               aElbow, aGroinKick, aObliqueKick, aLowKick, aRoundKick, aTeep,
-              aKnee, aHeadbutt, aStomp, aUpkick, aPound}
+              aKnee, aHeadbutt, aStomp, aUpkick, aPound, aBlockStrike, aPalmStrike,
+              aChainPunch}
   StandingStrikes* = {aFingerJab, aJab, aCross, aHook, aHaymaker, aBodyHook,
                       aElbow, aGroinKick, aObliqueKick, aLowKick, aRoundKick,
-                      aTeep, aKnee}
+                      aTeep, aKnee, aBlockStrike, aPalmStrike, aChainPunch}
   Kicks* = {aGroinKick, aObliqueKick, aLowKick, aRoundKick, aTeep}
-  Punches* = {aFingerJab, aJab, aCross, aHook, aHaymaker, aBodyHook, aCounter}
+  Punches* = {aFingerJab, aJab, aCross, aHook, aHaymaker, aBodyHook, aCounter,
+              aBlockStrike, aPalmStrike, aChainPunch}
   ## Committed techniques nobody can launch while off-balance or stunned.
-  HeavyActions* = {aHaymaker, aRoundKick, aLowKick, aShoot, aThrow}
+  HeavyActions* = {aHaymaker, aRoundKick, aLowKick, aShoot, aThrow, aJointLock}
   ## Attacks that commit the body forward: interceptable by a straight
   ## technique with reach (stop-hit, stop-kick).
   Committing* = {aAdvance, aHaymaker, aShoot, aGrab, aPush, aRoundKick}
@@ -188,6 +207,7 @@ const
   StandingPositions* = {pLong .. pCloseAngB}
   ClinchPositions* = {pClinch, pClinchA, pClinchB}
   BehindPositions* = {pBehindA, pBehindB}
+  ArmPositions* = {pArmA, pArmB}
   OverPositions* = {pOverA, pOverB}
   GroundPositions* = {pGuardA .. pBackB}
   LegZones* = {vzKneeLateral, vzKneeFront, vzFoot, vzThighMuscle, vzCalf, vzAnkle, vzHip}
@@ -229,6 +249,8 @@ proc swapPos*(p: Pos): Pos =
   of pClinchB: pClinchA
   of pBehindA: pBehindB
   of pBehindB: pBehindA
+  of pArmA: pArmB
+  of pArmB: pArmA
   of pOverA: pOverB
   of pOverB: pOverA
   of pGuardA: pGuardB
@@ -269,6 +291,9 @@ proc clinchPos*(levelForA: int): Pos =
 proc behindPos*(controller: Who): Pos =
   if controller == wA: pBehindA else: pBehindB
 
+proc armPos*(controller: Who): Pos =
+  if controller == wA: pArmA else: pArmB
+
 proc overPos*(standingFighter: Who): Pos =
   if standingFighter == wA: pOverA else: pOverB
 
@@ -288,8 +313,8 @@ proc groundKind*(p: Pos): GroundKind =
 proc advantaged*(p: Pos): int =
   ## ord(Who) of the fighter the position favours, or -1 if neutral.
   case p
-  of pMidAngA, pCloseAngA, pClinchA, pBehindA, pOverA, pGuardA, pMountA, pBackA: ord(wA)
-  of pMidAngB, pCloseAngB, pClinchB, pBehindB, pOverB, pGuardB, pMountB, pBackB: ord(wB)
+  of pMidAngA, pCloseAngA, pClinchA, pBehindA, pArmA, pOverA, pGuardA, pMountA, pBackA: ord(wA)
+  of pMidAngB, pCloseAngB, pClinchB, pBehindB, pArmB, pOverB, pGuardB, pMountB, pBackB: ord(wB)
   else: -1
 
 proc isDown*(p: Pos, w: Who): bool =
@@ -392,6 +417,31 @@ const styles* = [
   Style(name: "untrained", role: "defender",
         description: "no training: instinctive covering, pushing, wild swings, running",
         techniques: {aFlee, aHaymaker, aPush, aGrab, aPound}),
+  # Martial arts as defenders: each fights with what that art trains, so the
+  # solver can compare them against the same attackers. Ground actions are
+  # included only where the art trains ground work.
+  Style(name: "aikido", role: "defender",
+        description: "aikido: angles and blending, redirecting attacks into wrist/elbow locks and throws, atemi",
+        techniques: {aCircle, aFlee, aSlip, aParry, aRedirect, aJointLock, aTrip,
+                     aThrow, aGrab, aPalmStrike, aFeint}),
+  Style(name: "judo", role: "defender",
+        description: "judo: grips and off-balancing, trips and throws, pins, chokes and arm locks",
+        techniques: {aCircle, aFlee, aGrab, aPummel, aThrow, aTrip, aShoot, aSprawl,
+                     aChoke, aJointLock, aPush, aPass, aSweep, aGuardSub, aPound}),
+  Style(name: "kravmaga", role: "defender",
+        description: "krav maga: simultaneous defend-and-strike, weak-point strikes, knees, elbows, releases",
+        techniques: {aCircle, aFlee, aBlockStrike, aCounter, aPalmStrike, aFingerJab,
+                     aJab, aCross, aHook, aElbow, aKnee, aGroinKick, aHeadbutt, aStomp,
+                     aObliqueKick, aPush, aGrab, aTrap, aSprawl, aUpkick, aPound}),
+  Style(name: "wingchun", role: "defender",
+        description: "wing chun: centre-line chain punches, trapping, simultaneous block-strike, low kicks",
+        techniques: {aFlee, aChainPunch, aPalmStrike, aTrap, aBlockStrike, aParry,
+                     aFingerJab, aElbow, aObliqueKick, aTeep, aKnee, aPush}),
+  Style(name: "hapkido", role: "defender",
+        description: "hapkido: circular redirection, joint locks and throws, low and high kicks, pressure-point strikes",
+        techniques: {aCircle, aFlee, aSlip, aParry, aRedirect, aJointLock, aTrip,
+                     aThrow, aGrab, aPalmStrike, aFingerJab, aGroinKick, aObliqueKick,
+                     aLowKick, aRoundKick, aTeep, aKnee, aElbow, aBlockStrike}),
   Style(name: "brawler", role: "attacker",
         description: "typical street aggressor: shoves, grabs, haymakers, tackles, headlocks, stomps",
         techniques: {aHaymaker, aJab, aPush, aGrab, aShoot, aKnee, aHeadbutt,
@@ -410,7 +460,22 @@ const styles* = [
         techniques: Techniques - {aFlee}),
 ]
 
+proc stylesWithRole*(role: string): seq[string] =
+  for s in styles:
+    if s.role == role: result.add s.name
+
 proc findStyle*(name: string): Style =
+  ## "trained+judo+aikido": a base profile plus the techniques of every art
+  ## named after it (the union: a technique two arts share counts once).
+  if '+' in name:
+    let parts = name.split('+')
+    result = findStyle(parts[0])
+    for art in parts[1 .. ^1]:
+      let st = findStyle(art)
+      result.techniques = result.techniques + st.techniques
+      result.description &= "; + " & st.description
+    result.name = name
+    return
   for s in styles:
     if cmpIgnoreCase(s.name, name) == 0: return s
   var names: seq[string]

@@ -84,6 +84,8 @@
   #engReplies button:not(.played) { opacity: .6; }
   #tab-engine .overmsg { display: none; } #tab-engine.over .overmsg { display: block; }
   #tab-engine.over .live, #tab-engine.over #engPlay { display: none; }
+  .arts { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0 4px; font-size: 13px; }
+  .arts.off { opacity: .45; pointer-events: none; }
   .hist { padding-left: 20px; margin: 0; font-size: 12.5px; display: grid; gap: 4px; }
   @media (max-width: 820px) {
     #app { grid-template-columns: 1fr; grid-template-rows: 58vh auto; height: auto; }
@@ -118,13 +120,24 @@
     </div>
 
     <section id="tab-engine">
-      <div class="row">
-        <select id="engDef" aria-label="Defender"><option value="trained">Trained</option><option value="untrained">Untrained</option></select>
-        <span class="hint">vs</span>
-        <select id="engAtt" aria-label="Attacker"><option value="brawler">Brawler</option><option value="striker">Striker</option><option value="grappler">Grappler</option></select>
-        <button id="engLoad">Load</button>
+      <h3>You</h3>
+      <div class="seg" id="engBase"><button data-v="trained" class="on n">Trained</button><button data-v="untrained">Untrained</button></div>
+      <div class="arts" id="engArts">
+        <label><input type="checkbox" value="aikido"> Aikido</label>
+        <label><input type="checkbox" value="hapkido"> Hapkido</label>
+        <label><input type="checkbox" value="judo"> Judo</label>
+        <label><input type="checkbox" value="kravmaga"> Krav maga</label>
+        <label><input type="checkbox" value="wingchun"> Wing chun</label>
       </div>
-      <p class="hint" id="engStatus">The engine runs the solver's own rules in the browser over the solved values of every position.</p>
+      <label class="hint" title="Unchecked: you are cornered, Flee is not one of your moves, so the engine has to deal with him">
+        <input type="checkbox" id="engFlee"> You can run away</label>
+      <h3>Him</h3>
+      <div class="row">
+        <select id="engAtt" aria-label="Attacker"><option value="brawler">Brawler</option><option value="striker">Striker</option><option value="grappler">Grappler</option></select>
+        <select id="engHeight" aria-label="His height"><option value="0.9">10% shorter</option><option value="1" selected>Same height</option><option value="1.1">10% taller</option></select>
+        <select id="engStrength" aria-label="His strength"><option value="0.8">Weak</option><option value="1" selected>Normal strength</option><option value="1.2">Strong</option></select>
+      </div>
+      <p class="hint" id="engStatus">The engine runs the solver's own rules in the browser over the solved values stored in the engine database.</p>
       <h3>Start from</h3>
       <div class="chips" id="engStarts"></div>
       <h3>Position</h3>
@@ -148,9 +161,13 @@
       </div>
       <h3>Line</h3>
       <ol id="engHistory" class="hist"></ol>
-      <details><summary>Load a values file</summary><div>
-        <p class="hint">From <code>bin/fightsolve engine --a all</code> (or <code>nimble engine</code>), for example after a run with your own parameters.</p>
-        <input type="file" id="engFile" accept=".js,.json">
+      <details id="engDbBox"><summary>Engine database</summary><div>
+        <p class="hint" id="engDbInfo"></p>
+        <p class="hint">The default database (<code>engine/fightbase.sqlite</code>) holds the common setups.
+          <code>bin/fightsolve db --full</code> builds every combination of arts, attacker, height and strength
+          (hours, resumable); open it here. Opened straight from disk, the page cannot read files next to it,
+          so open the database here too.</p>
+        <input type="file" id="engDbFile" accept=".sqlite,.db,.sqlite3">
       </div></details>
     </section>
 
@@ -660,6 +677,27 @@ const ACTIONS = {
     rElbow: 75, rFoot: F(-0.13, -0.24, 5, 0) }]],
     strike: { key: 1, eff: 'rFist', target: 'templeL', params: { rShFlex: [30, 100], rShAbd: [50, 100], rElbow: [35, 110],
       torsoRot: [-5, 40], pz: [0, 0.2], 'lFoot.z': [0.27, 0.45], 'rFoot.z': [-0.27, -0.05] } } },
+  PalmStrike: { dur: 0.5, kind: 'strike', keys: [[0.5, { hipRot: 15, torsoRot: 16, leanFwd: 12, pz: 0.07, rShFlex: 92, rShAbd: -6,
+    rShRot: 5, rElbow: 8, rHand: 'open', lShFlex: 50, lElbow: 135, lShRot: 40, rFoot: F(-0.13, -0.24, -15, 0.0) }]],
+    strike: { key: 0, eff: 'rPalm', target: 'jaw', params: { rShFlex: [55, 120], rShAbd: [-60, 40], rElbow: [0, 70], pz: [0, 0.2],
+      leanFwd: [0, 22] } } },
+  ChainPunch: { dur: 0.6, kind: 'strike', keys: [[0.22, { hipRot: -10, leanFwd: 10, pz: 0.05, lShFlex: 88, lShAbd: -12, lElbow: 12 }],
+    [0.5, { hipRot: -5, leanFwd: 12, pz: 0.08, rShFlex: 88, rShAbd: 10, rElbow: 10, lShFlex: 60, lElbow: 90 }],
+    [0.78, { hipRot: -10, leanFwd: 12, pz: 0.1, lShFlex: 88, lShAbd: -12, lElbow: 12, rShFlex: 60, rElbow: 90 }]],
+    strike: { key: 1, eff: 'rFist', target: 'nose', params: { rShFlex: [40, 120], rShAbd: [-60, 40], rElbow: [0, 120], pz: [-0.15, 0.22] } } },
+  BlockStrike: { dur: 0.45, kind: 'strike', keys: [[0.5, { hipRot: 5, torsoRot: 10, leanFwd: 10, pz: 0.05, lShFlex: 75, lShAbd: -25,
+    lShRot: 20, lElbow: 70, lHand: 'open', rShFlex: 88, rShAbd: -6, rElbow: 6 }]],
+    strike: { key: 0, eff: 'rFist', target: 'nose', params: { rShFlex: [55, 120], rShAbd: [-60, 40], rElbow: [0, 70], pz: [0, 0.2] } } },
+  Redirect: { dur: 0.6, kind: 'defense', keys: [[0.55, { hipRot: 20, torsoRot: 10, px: -0.12, leanFwd: 8, lShFlex: 80, lShAbd: -10,
+    lElbow: 40, rShFlex: 75, rShAbd: -20, rElbow: 50, lHand: 'open', rHand: 'open', lFoot: { x: 0.0, z: 0.3 } }]],
+    strike: { key: 0, eff: 'lPalm', target: 'wristLead', also: { eff: 'rPalm', target: 'wristLead' },
+      params: { lShFlex: [30, 130], lShAbd: [-60, 40], lElbow: [0, 120], rShFlex: [30, 130], rShAbd: [-70, 40], rElbow: [0, 120] } } },
+  Trap: { dur: 0.5, kind: 'strike', keys: [[0.5, { hipRot: -20, leanFwd: 12, pz: 0.06, lShFlex: 50, lShAbd: -20, lElbow: 60,
+    lHand: 'open', rShFlex: 88, rShAbd: 0, rElbow: 8 }]],
+    strike: { key: 0, eff: 'rFist', target: 'nose', params: { rShFlex: [55, 120], rShAbd: [-60, 40], rElbow: [0, 70], pz: [0, 0.2] } } },
+  Trip: { dur: 0.7, kind: 'grapple', keys: [[0.35, { leanFwd: 15, pz: 0.12, lShFlex: 80, lElbow: 60, rShFlex: 80, rElbow: 60,
+    lHand: 'open', rHand: 'open' }], [0.65, { leanFwd: 28, pz: 0.15, rFoot: null, rHipFlex: -25, rHipAbd: 10, rKnee: 15, rPoint: 30,
+    lShFlex: 70, lElbow: 70, rShFlex: 90, rElbow: 50, lHand: 'open', rHand: 'open' }]] },
   BodyHook: { dur: 0.55, kind: 'strike', keys: [[0.25, { drop: 0.16, hipRot: -28, leanSide: 10 }], [0.55, { drop: 0.2,
     hipRot: -62, torsoRot: -22, leanSide: 12, leanFwd: 14, lShFlex: 30, lShAbd: 52, lShRot: -10, lElbow: 95, lFoot: { yaw: -60 } }]],
     strike: { key: 1, eff: 'lFist', target: 'liver', params: { lShFlex: [-10, 80], lShAbd: [15, 100], lShRot: [-60, 60], lElbow: [70, 125],
@@ -733,7 +771,7 @@ const GROUND = ['Follow', 'BackOff', 'GetUp', 'Upkick', 'Pound', 'Pass', 'Hold',
 // Opponent targets. "Lead" body parts depend on the opponent's stance.
 function targetAnchor(opp, name, oppStance) {
   const lead = oppStance === 'southpaw' ? 'r' : 'l';
-  const map = { kneeLead: lead + 'KneeLat', thighLead: lead + 'Thigh', footLead: lead + 'FootTop' };
+  const map = { kneeLead: lead + 'KneeLat', thighLead: lead + 'Thigh', footLead: lead + 'FootTop', wristLead: lead + 'Fist' };
   // Liver and temples are fixed anatomically; the attacker picks the side its own technique reaches.
   return map[name] || name;
 }
@@ -1179,7 +1217,8 @@ document.getElementById('timeline').oninput = e => {
   renderAt(state.t);
 };
 const chipGroups = [['Footwork', ['Advance', 'Retreat', 'Circle', 'Flee']], ['Defence', ['Cover', 'Slip', 'Parry', 'Feint', 'Counter']],
-  ['Hands', ['FingerJab', 'Jab', 'Cross', 'Hook', 'Haymaker', 'BodyHook', 'Elbow', 'Headbutt']],
+  ['Hands', ['FingerJab', 'Jab', 'Cross', 'Hook', 'Haymaker', 'BodyHook', 'Elbow', 'Headbutt', 'PalmStrike', 'ChainPunch', 'BlockStrike']],
+  ['Arts', ['Redirect', 'Trap', 'Trip']],
   ['Legs', ['GroinKick', 'ObliqueKick', 'LowKick', 'RoundKick', 'Teep', 'Knee', 'Stomp']],
   ['Grappling', ['Push', 'Grab', 'Shoot', 'Sprawl', 'Pummel', 'Throw', 'Break', 'Choke']]];
 const chipsEl = document.getElementById('actionChips');
@@ -1365,7 +1404,8 @@ document.getElementById('copyMpn').onclick = async () => {
 const POSNAMES = { Long: 'Kicking range', Mid: 'Punching range', MidAngA: 'Punching range, you have the angle',
   MidAngB: 'Punching range, he has the angle', Close: 'Elbow range', CloseAngA: 'Elbow range, you have the angle',
   CloseAngB: 'Elbow range, he has the angle', Clinch: 'Tied up', ClinchA: 'Tied up, your grip', ClinchB: 'Tied up, his grip (headlock)',
-  BehindA: 'You are behind him', BehindB: 'He is behind you', OverA: 'He is down, you stand over him',
+  BehindA: 'You are behind him', BehindB: 'He is behind you',
+  ArmA: 'You control his arm', ArmB: 'He controls your arm', OverA: 'He is down, you stand over him',
   OverB: 'You are down, he stands over you', GuardA: 'On top in his guard', GuardB: 'On your back, he is in your guard',
   MountA: 'You have the mount', MountB: 'He has the mount', BackA: 'You have his back', BackB: 'He has your back' };
 const TERMNAMES = { AKO: 'You incapacitate him', ASub: 'You finish with a choke', AEscape: 'You get away',
@@ -1373,7 +1413,8 @@ const TERMNAMES = { AKO: 'You incapacitate him', ASub: 'You finish with a choke'
 const TAGTEXT = { Landed: 'lands', Damaged: 'hurts', Stunned: 'stuns', Legs: 'damages the legs', Knockdown: 'knocks down',
   Takedown: 'takes down', Stuffed: 'is sprawled on', Throw: 'throws', Grab: 'grabs hold', Angle: 'takes the angle',
   Deflect: 'makes it miss', Countered: 'counters', Feinted: 'draws a reaction', Escaped: 'gets away', Turned: 'turns out of it',
-  Submission: 'chokes', Sweep: 'sweeps', Pass: 'passes', Escape: 'escapes' };
+  Submission: 'finishes it', Sweep: 'sweeps', Pass: 'passes', Escape: 'escapes',
+  Arm: 'takes the arm', Lock: 'locks the joint', Stripped: 'strips the grip' };
 const pct1 = x => (x * 100).toFixed(1) + '%';
 // The solver's ranking (playbook.nim, responses): higher expected score first, then higher guaranteed score,
 // then the solver's own action order (a stable sort over moves listed in that order). Scores closer than
@@ -1390,24 +1431,69 @@ function loadScript(src) {
     document.head.appendChild(el);
   });
 }
-async function engineLoad(key, text) {
+// The engine database (SQLite, built by `fightsolve db`) is read in the browser with sql.js.
+const SQLJS = 'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/';
+async function openDb(bytes) {
+  if (!window.initSqlJs) await loadScript(SQLJS + 'sql-wasm.js');
+  const SQL = await initSqlJs({ locateFile: f => SQLJS + f });
+  eng.db = new SQL.Database(new Uint8Array(bytes));
+  const n = eng.db.exec('SELECT count(*) FROM setups')[0].values[0][0];
+  const model = (eng.db.exec("SELECT value FROM meta WHERE key = 'model'")[0] || { values: [['?']] }).values[0][0];
+  document.getElementById('engDbInfo').textContent = `Open: ${n} setups (model ${model}).`;
+}
+// The setup chosen in the panel, as the database key: defender (base + arts in alphabetical order),
+// attacker, his height and strength relative to you, and whether you can run away.
+function engSetup() {
+  const base = document.querySelector('#engBase button.on').dataset.v;
+  const arts = base === 'trained' ? [...document.querySelectorAll('#engArts input:checked')].map(x => x.value).sort() : [];
+  const defender = arts.length ? `${base}+${arts.join('+')}` : base;
+  const h = +document.getElementById('engHeight').value, st = +document.getElementById('engStrength').value;
+  const cornered = !document.getElementById('engFlee').checked;
+  const attacker = document.getElementById('engAtt').value;
+  return { defender, attacker, h, st, cornered,
+    key: `${defender}|${attacker}|h${h.toFixed(2)}|s${st.toFixed(2)}|${cornered ? 'cornered' : 'flee'}` };
+}
+async function engineLoad() {
   const st = document.getElementById('engStatus');
+  const setup = engSetup();
   try {
     if (typeof fbLoad !== 'function') { st.textContent = 'Loading the rules (engine/fightbase_engine.js)…'; await loadScript('engine/fightbase_engine.js'); }
-    if (!text) {
-      window.fbValues = window.fbValues || {};
-      if (!window.fbValues[key]) { st.textContent = `Loading values (engine/values/${key}.js)…`; await loadScript(`engine/values/${key}.js`); }
-      text = JSON.stringify(window.fbValues[key]);
-    } else text = text.replace(/^\s*\(window\.fbValues[^=]*\)\[[^\]]*\]\s*=\s*/, '').replace(/;\s*$/, '');
-    const info = JSON.parse(fbLoad(text));
+    if (!eng.db) {
+      st.textContent = 'Loading the engine database (engine/fightbase.sqlite)…';
+      let bytes;
+      // A page opened from disk cannot fetch files next to it (and trying logs an error): ask instead.
+      try { if (location.protocol === 'file:') throw new Error('file');
+            const r = await fetch('engine/fightbase.sqlite'); if (!r.ok) throw new Error(r.status); bytes = await r.arrayBuffer(); }
+      catch {
+        st.innerHTML = 'Open the engine database (<code>engine/fightbase.sqlite</code>) below: a page opened from disk cannot read it by itself.';
+        document.getElementById('engDbBox').open = true;
+        return;
+      }
+      await openDb(bytes);
+    }
+    const row = eng.db.exec('SELECT id, doc FROM setups WHERE key = ?', [setup.key])[0];
+    if (!row) {
+      eng.ready = false;
+      st.innerHTML = `This setup is not in the open database (<code>${setup.key}</code>). ` +
+        'Build every combination with <code>bin/fightsolve db --full</code> and open that file below.';
+      return;
+    }
+    const [id, docText] = row.values[0];
+    const doc = JSON.parse(docText);
+    const vals = eng.db.exec('SELECT code, value FROM vals WHERE setup = ?', [id])[0].values;
+    doc.values = vals.map(([c, v]) => [c, v / 1e6]);
+    const info = JSON.parse(fbLoad(JSON.stringify(doc)));
     if (info.error) throw new Error(info.error);
-    Object.assign(eng, { ready: true, key, info, history: [] });
-    st.textContent = `${info.defender} vs ${info.attacker}: ${info.positions.toLocaleString()} solved positions. Pick a starting situation.`;
+    Object.assign(eng, { ready: true, key: setup.key, info, history: [] });
+    const build = [setup.h > 1 ? '10% taller' : setup.h < 1 ? '10% shorter' : '', setup.st > 1 ? 'strong' : setup.st < 1 ? 'weak' : '']
+      .filter(Boolean).join(', ');
+    st.textContent = `${setup.defender.replace(/\+/g, ' + ')} vs ${setup.attacker}${build ? ` (${build})` : ''}` +
+      `${setup.cornered ? ', cornered' : ''}: ${info.positions.toLocaleString()} solved positions. Pick a starting situation.`;
     renderStarts();
     await engineGo(info.starts[0].code, null);
     frameCamera('side');
   } catch (e) {
-    st.innerHTML = `Could not load the engine: ${e.message}. Build it with <code>nimble engine</code>, or load a values file below.`;
+    st.innerHTML = `Could not load the engine: ${e.message}. Rebuild it with <code>nimble engine</code>.`;
   }
 }
 const analyse = code => { const r = JSON.parse(fbAnalyse(code)); if (r.error) throw new Error(r.error); return r; };
@@ -1475,6 +1561,24 @@ function sceneFor(st) {
         rShAbd: [-50, 40], rElbow: [10, 140] }, { eff: 'rPalm', targetW: tgt });
       out[who] = bake(who, out[who].base, p);
     }
+    return out;
+  }
+  if (/^Arm/.test(P)) {
+    // The controller holds the other's lead wrist in both hands; the other is pulled forward and turned.
+    const d = distOf('c') + 0.12;
+    const bA = { x: -d / 2, z: 0, yaw: face('A') }, bB = { x: d / 2, z: 0, yaw: face('B') };
+    const held = merge(guard(bot), { leanFwd: 20, drop: 0.1, torsoRot: -15, lShFlex: 55, lShAbd: -5, lElbow: 55, lHand: 'open' });
+    out[bot] = bake(bot, bot === 'A' ? bA : bB, held);
+    const m = fighters[top];
+    setBase(fighters[bot], out[bot].base); fighters[bot].apply(out[bot].pose);
+    setBase(m, top === 'A' ? bA : bB);
+    const wrist = fighters[bot].world(state.stance[bot] === 'southpaw' ? 'rFist' : 'lFist').clone();
+    const p = reach(m, merge(guard(top), { hipRot: 10, leanFwd: 10, lShFlex: 60, lElbow: 70, rShFlex: 55, rElbow: 80,
+      lHand: 'open', rHand: 'open' }), 'lPalm', wrist,
+      { lShFlex: [-30, 130], lShAbd: [-60, 60], lElbow: [10, 150], rShFlex: [-30, 130], rShAbd: [-70, 60], rElbow: [10, 150],
+        hipRot: [-30, 40] },
+      { eff: 'rPalm', targetW: wrist });
+    out[top] = bake(top, top === 'A' ? bA : bB, p);
     return out;
   }
   if (/^Behind/.test(P)) {
@@ -1742,21 +1846,27 @@ function engineSample() {
   if (!eng.outs || !eng.outs.length) return;
   playOutcome(eng.outs[sampleIndex(eng.outs.map(o => o.p))]);
 }
+// Cornered by default: the setups are solved without Flee, so the engine's best lines fight it out.
 function enterEngine() {
   state.mode = 'engine'; state.playing = false;
-  if (!eng.ready) {
-    const key = `${document.getElementById('engDef').value}-vs-${document.getElementById('engAtt').value}`;
-    engineLoad(key);
-  } else if (eng.cur) showScene(sceneFor(stateOf(eng.cur)), false);
+  if (!eng.ready) engineLoad();
+  else if (eng.cur) showScene(sceneFor(stateOf(eng.cur)), false);
 }
-document.getElementById('engLoad').onclick = () => {
+function reloadSetup() {
   if (eng.busy || eng.lineRunning) return;
   eng.ready = false;
-  engineLoad(`${document.getElementById('engDef').value}-vs-${document.getElementById('engAtt').value}`);
-};
-document.getElementById('engFile').onchange = async e => {
+  document.getElementById('engArts').classList.toggle('off', document.querySelector('#engBase button.on').dataset.v !== 'trained');
+  engineLoad();
+}
+document.querySelectorAll('#engBase button').forEach(b => b.onclick = () => {
+  syncSeg(document.getElementById('engBase'), b.dataset.v, 'n'); reloadSetup();
+});
+for (const id of ['engFlee', 'engAtt', 'engHeight', 'engStrength']) document.getElementById(id).onchange = reloadSetup;
+document.querySelectorAll('#engArts input').forEach(x => x.onchange = reloadSetup);
+document.getElementById('engDbFile').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
-  engineLoad(f.name.replace(/\.(js|json)$/, ''), await f.text());
+  try { await openDb(await f.arrayBuffer()); eng.ready = false; engineLoad(); }
+  catch (err) { document.getElementById('engStatus').textContent = 'Could not open that database: ' + err.message; }
 };
 document.getElementById('engLine').onclick = bestLine;
 document.getElementById('engBack').onclick = engineBack;
@@ -1803,9 +1913,15 @@ if (params.get('mpn')) { try { loadScene(params.get('mpn')); } catch (e) { docum
 syncSliders();
 frame();
 if (params.get('engine')) {
+  // ?engine=trained+judo-vs-brawler&height=1.1&strength=1.2&flee=1
   const [d, a] = params.get('engine').split('-vs-');
-  if (d) document.getElementById('engDef').value = d;
+  const [base, ...arts] = (d || 'trained').split('+');
+  syncSeg(document.getElementById('engBase'), base, 'n');
+  document.querySelectorAll('#engArts input').forEach(x => { x.checked = arts.includes(x.value); });
   if (a) document.getElementById('engAtt').value = a;
+  if (params.get('height')) document.getElementById('engHeight').value = String(+params.get('height'));
+  if (params.get('strength')) document.getElementById('engStrength').value = String(+params.get('strength'));
+  document.getElementById('engFlee').checked = params.get('flee') === '1';
   showTab('engine');
 }
 
@@ -1816,7 +1932,7 @@ window.viewer = {
   load(seq, dist) { document.getElementById('combo').value = seq; if (dist) { state.dist = dist; syncSeg(distSeg, dist, 'n'); } rebuild(false); },
   seek(t) { state.playing = false; state.t = t; renderAt(t); },
   play() { state.playing = true; },
-  setPreset, frameCamera, eng, engineLoad, engineGo, playOutcome, bestLine, showTab, sceneFor, outcomesOf, analyse,
+  setPreset, frameCamera, eng, engineLoad, engSetup, openDb, engineGo, playOutcome, bestLine, showTab, sceneFor, outcomesOf, analyse,
   render() { renderer.render(scene, camera); },
   world(who, name) { return fighters[who].world(name).toArray(); },
   soles(who) { const m = fighters[who]; return ['lHeel', 'lToe', 'rHeel', 'rToe'].map(n => m.world(n).y); },

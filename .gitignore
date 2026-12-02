@@ -8,3 +8,9 @@ nimcache/
 # test binaries built by nimble test
 /tests/test_*
 !/tests/test_*.nim
+
+# full engine database (hundreds of MB; build with nimble enginefull)
+/engine/fightbase-full.sqlite*
+/engine/.engine-db-work/
+/engine/*.sqlite-wal
+/engine/*.sqlite-shm

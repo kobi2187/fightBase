@@ -92,7 +92,8 @@ proc parseUnit*(j: JsonNode): UnitSpec =
   result.scenario = j{"scenario"}.getStr("")
 
 proc key*(u: UnitSpec): string =
-  toHex(cast[uint64](hash($u.toJson)))
+  ## Includes the model version, so a cache made with older rules is never reused.
+  toHex(cast[uint64](hash(modelVersion & $u.toJson)))
 
 proc setupOf(u: UnitSpec): Setup =
   var removed: set[Action]
@@ -183,7 +184,7 @@ proc sdParamNames(p: Params): seq[string] =
     if fam == "sport only":
       for m in members: sportOnly.incl m
   for n in p.paramNames:
-    if n notin sportOnly: result.add n
+    if n notin sportOnly and n notin physiqueParams: result.add n
 
 proc jointSample(p: Params, names: seq[string], sigma: float, r: var Rand): Params =
   result = p

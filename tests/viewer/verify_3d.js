@@ -42,8 +42,9 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
       out.worst[d] = { minSole: +minSole.toFixed(3), nan, maxPlanted: +maxPlanted.toFixed(3) };
     }
     // Strikes land at their range.
-    const reachAt = { m: 'Jab > Cross > Hook > Haymaker > BodyHook > FingerJab > Counter > GroinKick',
-      l: 'Teep > RoundKick > LowKick > ObliqueKick', s: 'Elbow > Knee > Headbutt > Stomp' };
+    const reachAt = { m: 'Jab > Cross > Hook > Haymaker > BodyHook > FingerJab > Counter > GroinKick > PalmStrike > BlockStrike',
+      s: 'ChainPunch > Elbow > Knee > Headbutt > Stomp',
+      l: 'Teep > RoundKick > LowKick > ObliqueKick' };
     out.miss = {};
     for (const [d, seq] of Object.entries(reachAt)) { v.load(seq, d); for (const e of v.resolveAll()) out.miss[e.action + '@' + d] = +(e.miss * 100).toFixed(1); }
     // Out of range, a jab misses.
@@ -94,7 +95,11 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
   // Engine tab: the solver's rules in JavaScript over the solved values.
   await pg.setViewportSize({ width: 1100, height: 700 });
   await pg.evaluate(() => window.viewer.showTab('engine'));
+  // Opened from disk, the page asks for the database: give it the default one.
+  await pg.waitForFunction(() => /Open the engine database/.test(document.getElementById('engStatus').textContent), null, { timeout: 60000 });
+  await pg.setInputFiles('#engDbFile', require('path').resolve(__dirname, '../../engine/fightbase.sqlite'));
   await pg.waitForFunction(() => window.viewer.eng.ready, null, { timeout: 60000 });
+  check((await pg.textContent('#engStatus')).includes('cornered'), 'engine opens cornered by default');
   const e = await pg.evaluate(async () => {
     const v = window.viewer, out = { starts: [] };
     for (const s of v.eng.info.starts) {
@@ -115,6 +120,25 @@ const check = (ok, msg) => { console.log((ok ? 'ok   ' : 'FAIL ') + msg); if (!o
     check(Math.abs(s.psum - 1) < 1e-9, `engine ${s.pos}: outcome probabilities sum to 1`);
     check(s.finite && s.lowHead > 0.05, `engine ${s.pos}: scene drawn, heads above the floor (${s.lowHead.toFixed(2)})`);
   }
+  // Martial arts: ticking an art loads trained + that art; a setup missing from the database says so.
+  await pg.check('#engArts input[value="judo"]');
+  await pg.waitForFunction(() => window.viewer.eng.ready && /judo/.test(window.viewer.eng.key), null, { timeout: 60000 });
+  check(true, `art checkbox loads ${await pg.evaluate(() => window.viewer.eng.key)}`);
+  await pg.selectOption('#engStrength', '1.2');
+  await pg.waitForFunction(() => /not in the open database/.test(document.getElementById('engStatus').textContent), null, { timeout: 30000 });
+  check(true, 'a setup missing from the default database is reported');
+  await pg.selectOption('#engStrength', '1');
+  await pg.uncheck('#engArts input[value="judo"]');
+  await pg.waitForFunction(() => window.viewer.eng.ready && window.viewer.eng.key.startsWith('trained|'), null, { timeout: 60000 });
+  // Arm control is drawn: the controller's hands at the other's wrist.
+  const arm = await pg.evaluate(() => {
+    const v = window.viewer, sc = v.sceneFor({ pos: 'ArmA', A: { dmg: 0, cond: 'ok', loaded: 'rear', legs: false },
+      B: { dmg: 0, cond: 'ok', loaded: 'rear', legs: false } });
+    for (const w of ['A', 'B']) { v.fighters[w].root.position.set(sc[w].base.x, 0, sc[w].base.z); v.fighters[w].root.rotation.set(0, sc[w].base.yaw, 0); v.fighters[w].apply(sc[w].pose); }
+    const hand = new v.THREE.Vector3(...v.world('A', 'lPalm')), wrist = new v.THREE.Vector3(...v.world('B', 'lFist'));
+    return hand.distanceTo(wrist);
+  });
+  check(arm < 0.1, `arm control: hand on his wrist (${(arm * 100).toFixed(0)} cm)`);
   await pg.evaluate(() => { window.viewer.state.speed = 4; });
   await pg.click('#engStarts button:nth-child(1)');
   await pg.waitForTimeout(800);

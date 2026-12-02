@@ -589,7 +589,7 @@ proc tablebase*(g: Game, sol: Solution, top = 3): JsonNode =
   for p in Pos: poss.add %p.name
   %*{"actions": acts, "positions": poss, "rows": rows}
 
-proc valuesData*(g: Game, sol: Solution, defender, attacker: string): JsonNode =
+proc valuesData*(g: Game, sol: Solution, defender, attacker: string, key = ""): JsonNode =
   ## The solved value of every reachable position, keyed by its state code
   ## (`encode`). With the rules compiled to JavaScript (src/engine_js.nim),
   ## this is all the 3D viewer's Engine tab needs: moves, outcome
@@ -603,7 +603,16 @@ proc valuesData*(g: Game, sol: Solution, defender, attacker: string): JsonNode =
     if g.stateId(sc.state) >= 0:
       starts.add %*{"code": encode(canonical(sc.state), g.dims), "scenario": sc.id,
                     "title": sc.title, "situation": sc.situation}
-  %*{"format": "fightbase-values-1", "defender": defender, "attacker": attacker,
+  # Both move sets exactly as solved (style plus core actions, minus anything
+  # removed, e.g. Flee for a cornered defender), so the browser uses the same.
+  var arsenal = newJObject()
+  for w in Who:
+    var xs = newJArray()
+    for a in g.arsenal[w]: xs.add %a.name
+    arsenal[$w] = xs
+  %*{"format": "fightbase-values-1", "model": modelVersion,
+     "key": (if key.len > 0: key else: defender & "-vs-" & attacker),
+     "defender": defender, "attacker": attacker, "arsenal": arsenal,
      "mode": $g.mode, "damageLevels": g.dims.damageLevels,
      "exploitability": sol.worstExploitability, "effectiveParams": g.params.toJson,
      "starts": starts, "values": values}
@@ -651,7 +660,7 @@ proc analyseMatch*(base: Setup, defender, attacker: string,
       for r in result.scenarios: t.add r.responses[0].action
       t
     for (fam, members) in paramFamilies:
-      if fam == "sport only": continue
+      if fam in ["sport only", "physique"]: continue
       for factor in [0.75, 1.25]:
         var st2 = st
         st2.params = perturbFamily(st.params, members, factor)

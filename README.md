@@ -35,9 +35,10 @@ bin/fightsolve solve --pos Mid --a trained --b brawler
 bin/fightsolve explain --pos BehindB        # held from behind
 bin/fightsolve deep                         # full analysis: hours, all cores, resumable
 bin/fightsolve deep --render-only           # rebuild docs/playbook from the cache
-nimble test                                 # 44 tests
+nimble test                                 # Nim tests
 node tests/viewer/verify_3d.js              # 3D viewer checks (needs playwright)
-nimble engine                               # rebuild the viewer's Engine tab files
+nimble engine                               # rebuild the Engine tab: rules in JS + engine database
+node tests/engine/check_engine.js           # the database and the JS rules agree (Node 22+)
 ```
 
 ### 3D viewer
@@ -53,7 +54,11 @@ reads and writes poses in MPN v2 (`MPN_FORMAT.md`). The playbook links each
 combination and optimal line to it (▶ 3D).
 
 The **Engine** tab explores the solved game the way a chess engine explores a
-position. Pick a matchup and a starting situation. It shows:
+position. Choose who you are: untrained, or trained plus any of **aikido, hapkido,
+judo, krav maga and wing chun** (ticking several gives you the union of their
+techniques). Choose the attacker: a brawler, a striker or a grappler, the same
+height or 10% taller or shorter, and weak, normal or strong. Then pick a starting
+situation. It shows:
 
 - an evaluation bar, P(safe);
 - the state layers: damage, balance or stun, which hip is loaded, and whether
@@ -63,12 +68,39 @@ position. Pick a matchup and a starting situation. It shows:
 - his replies, with how often he plays each one;
 - the exact distribution of what happens next.
 
-Click a result to play that beat in 3D and step to the next position, or press
-**Play the best line** to watch a whole encounter under optimal play. These
-numbers are the solver's own. The rules are compiled to JavaScript
-(`src/engine_js.nim` → `engine/fightbase_engine.js`), and
-`engine/values/*.js` hold the solved value of every position. `nimble engine`
-rebuilds both.
+By default you are cornered: the game is solved without Flee, so the
+engine has to deal with him instead of running. Tick **You can run away** for
+the original game. Click a result to play that beat in 3D and step to the next position, or press
+**Play the best line** to watch a whole encounter under optimal play.
+
+The arts add moves and a position to the model:
+- **Arm control:** one fighter holds the other's arm. From there the controller can lock, trip or strike.
+- **Redirect:** blend with a committed attack and take the arm.
+- **Trap:** pin an arm (wing chun, krav maga).
+- **Block-strike:** defend and hit in the same beat.
+- **Palm strike and chain punches.**
+- **Trips and joint locks:** these come from the clinch and from arm control as well.
+
+Their success rates are pressure-tested: they are rates against a resisting attacker, and
+they rise when he is off balance or stunned. They are first estimates, still to be
+replaced by biomechanical models. The attacker's height scales reach (land chances
+at kicking and punching range) and leverage (throws and trips); his strength scales
+force and every grappling contest.
+
+These numbers are the solver's own. The native solver writes the solved value of
+every position of every setup into one SQLite database
+(`bin/fightsolve db` → `engine/fightbase.sqlite`). The viewer reads it in the browser with
+sql.js and recomputes moves, outcomes and both mixes from those values with the
+solver's rules compiled to JavaScript (`src/engine_js.nim` →
+`engine/fightbase_engine.js`). `nimble engine` rebuilds both.
+
+The committed database holds the common setups: untrained, trained, trained plus
+each art and trained plus all five, against each attacker, with a normal opponent.
+`nimble enginefull` (or `bin/fightsolve db --full`) builds every combination of
+arts, attacker, height and strength, 1,782 setups. It takes about two hours on four
+cores, is resumable, and produces several hundred MB; open it from the Engine tab.
+Opened straight from disk, the page asks for the database file. Served over HTTP,
+for example on GitHub Pages, it loads `engine/fightbase.sqlite` by itself.
 
 `node tests/engine/check_engine.js docs/playbook/tablebase` checks the engine
 against a deep run's tablebase: the same score for every move and the same best
@@ -467,3 +499,10 @@ MIT
 ## References
 
 Based on research conversation exploring chess-like decision trees applied to martial arts, combining forward simulation with backward propagation to build a comprehensive fighting tablebase.
+
+### Publishing
+
+`.github/workflows/pages.yml` publishes the viewer, the Engine tab with its database,
+and the playbook to GitHub Pages on every push to `master`. Everything is static
+files. To turn it on once, go to the repository's Settings → Pages → Source and choose
+GitHub Actions. To publish a deep run's results, commit its `docs/playbook/` output.

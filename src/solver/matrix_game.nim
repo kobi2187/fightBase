@@ -6,7 +6,7 @@
 ## fallback). Pure saddle points are detected first, which settles most
 ## positions without the LP.
 
-const MaxActions* = 24
+const MaxActions* = 32
 
 type
   Matrix* = array[MaxActions, array[MaxActions, float]]

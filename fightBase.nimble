@@ -35,7 +35,11 @@ task deep, "Run the full deep analysis (hours; all cores; resumable) into docs/p
   exec "nim c -d:release --hints:off -o:bin/fightsolve src/fightsolve.nim"
   exec "bin/fightsolve deep"
 
-task engine, "Build the 3D viewer's Engine tab: the rules compiled to JavaScript and every matchup's values":
+task engine, "Build the 3D viewer's Engine tab: the rules compiled to JavaScript and the default engine database":
   exec "nim js -d:release --hints:off -o:engine/fightbase_engine.js src/engine_js.nim"
   exec "nim c -d:release --hints:off -o:bin/fightsolve src/fightsolve.nim"
-  exec "bin/fightsolve engine --a all"
+  exec "bin/fightsolve db"
+
+task enginefull, "Build the full engine database: every combination of arts, attacker, height and strength (hours, resumable)":
+  exec "nim c -d:release --hints:off -o:bin/fightsolve src/fightsolve.nim"
+  exec "bin/fightsolve db --full --out engine/fightbase-full.sqlite"

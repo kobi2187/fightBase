@@ -143,13 +143,13 @@ proc hipLoadingValue*(st: Setup): (seq[float], seq[float]) =
 # ---------------------------------------------------------------------------
 
 proc matchups*(base: Setup, defenders, attackers: seq[string],
-               progress = false): seq[seq[seq[float]]] =
+               progress = false, removeA: set[Action] = {}): seq[seq[seq[float]]] =
   ## result[i][j][k] = value of start k for defender i vs attacker j.
   for dn in defenders:
     var row: seq[seq[float]]
     for an in attackers:
       var st = base
-      st.a = findStyle(dn).arsenal
+      st.a = findStyle(dn).arsenal - removeA
       st.b = findStyle(an).arsenal
       let (g, sol) = solveSetup(st)
       row.add startValues(g, sol, st.starts)

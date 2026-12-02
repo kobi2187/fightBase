@@ -57,6 +57,9 @@ proc load(text: string): JsonNode =
   let j = parseJson(text)
   if j{"format"}.getStr != "fightbase-values-1":
     raise newException(ValueError, "not a FightBase values file (format " & j{"format"}.getStr & ")")
+  if j{"model"}.getStr != modelVersion:
+    raise newException(ValueError, "values file made with model '" & j{"model"}.getStr &
+      "', these rules are model '" & modelVersion & "': regenerate it with fightsolve engine")
   # The file carries the parameters exactly as the solver used them (global
   # knobs already folded in by `effective`), so they are applied as they are.
   if j.hasKey("effectiveParams"):
@@ -67,8 +70,15 @@ proc load(text: string): JsonNode =
     E.p = effective(defaultParams())
   E.d = Dims(damageLevels: j["damageLevels"].getInt)
   E.mode = if j{"mode"}.getStr == "sport": mSport else: mSelfDefense
-  E.arsenal = [findStyle(j["defender"].getStr).arsenal + CoreActions,
-               findStyle(j["attacker"].getStr).arsenal + CoreActions]
+  if j.hasKey("arsenal"):
+    # The move sets exactly as the solver used them (e.g. a cornered defender without Flee).
+    for w in Who:
+      var xs: set[Action]
+      for a in j["arsenal"][$w]: xs.incl parseAction(a.getStr)
+      E.arsenal[w] = xs
+  else:
+    E.arsenal = [findStyle(j["defender"].getStr).arsenal + CoreActions,
+                 findStyle(j["attacker"].getStr).arsenal + CoreActions]
   E.values = newSeq[float](stateCount(E.d))
   for v in E.values.mitems: v = NaN
   # values: [[code, value], ...] for every reachable position
