@@ -1,0 +1,190 @@
+{
+ "source": "OpenSim 4.6-2026-06-22-85aaf64: arm26.osim and wrist.osim (opensim-models)",
+ "elbow_curves_Nm": {
+  "shoulder_0deg": {
+   "0": {
+    "flexion": 24.83,
+    "extension": 32.65
+   },
+   "10": {
+    "flexion": 30.21,
+    "extension": 38.82
+   },
+   "20": {
+    "flexion": 35.53,
+    "extension": 41.66
+   },
+   "30": {
+    "flexion": 40.75,
+    "extension": 42.74
+   },
+   "40": {
+    "flexion": 45.78,
+    "extension": 42.67
+   },
+   "50": {
+    "flexion": 52.04,
+    "extension": 41.7
+   },
+   "60": {
+    "flexion": 58.66,
+    "extension": 40.0
+   },
+   "70": {
+    "flexion": 63.64,
+    "extension": 37.67
+   },
+   "80": {
+    "flexion": 66.3,
+    "extension": 38.2
+   },
+   "90": {
+    "flexion": 66.31,
+    "extension": 38.83
+   },
+   "100": {
+    "flexion": 63.56,
+    "extension": 39.15
+   },
+   "110": {
+    "flexion": 58.24,
+    "extension": 39.19
+   },
+   "120": {
+    "flexion": 50.8,
+    "extension": 38.99
+   },
+   "130": {
+    "flexion": 41.84,
+    "extension": 38.59
+   },
+   "140": {
+    "flexion": 31.96,
+    "extension": 38.05
+   }
+  },
+  "shoulder_90deg": {
+   "0": {
+    "flexion": 24.87,
+    "extension": 32.23
+   },
+   "10": {
+    "flexion": 30.21,
+    "extension": 38.54
+   },
+   "20": {
+    "flexion": 35.39,
+    "extension": 41.82
+   },
+   "30": {
+    "flexion": 40.43,
+    "extension": 43.65
+   },
+   "40": {
+    "flexion": 45.19,
+    "extension": 44.6
+   },
+   "50": {
+    "flexion": 51.11,
+    "extension": 44.86
+   },
+   "60": {
+    "flexion": 57.4,
+    "extension": 44.49
+   },
+   "70": {
+    "flexion": 61.99,
+    "extension": 43.46
+   },
+   "80": {
+    "flexion": 64.45,
+    "extension": 45.88
+   },
+   "90": {
+    "flexion": 64.56,
+    "extension": 48.78
+   },
+   "100": {
+    "flexion": 62.18,
+    "extension": 51.71
+   },
+   "110": {
+    "flexion": 57.35,
+    "extension": 54.66
+   },
+   "120": {
+    "flexion": 50.42,
+    "extension": 57.61
+   },
+   "130": {
+    "flexion": 41.88,
+    "extension": 60.55
+   },
+   "140": {
+    "flexion": 32.23,
+    "extension": 63.47
+   }
+  }
+ },
+ "wrist_curve_Nm": {
+  "-60": {
+   "flexion": 6.82,
+   "extension": 6.17
+  },
+  "-50": {
+   "flexion": 7.19,
+   "extension": 6.92
+  },
+  "-40": {
+   "flexion": 7.46,
+   "extension": 7.46
+  },
+  "-30": {
+   "flexion": 7.82,
+   "extension": 7.8
+  },
+  "-20": {
+   "flexion": 8.16,
+   "extension": 7.99
+  },
+  "-10": {
+   "flexion": 8.7,
+   "extension": 8.09
+  },
+  "0": {
+   "flexion": 9.34,
+   "extension": 8.07
+  },
+  "10": {
+   "flexion": 10.14,
+   "extension": 7.92
+  },
+  "20": {
+   "flexion": 11.19,
+   "extension": 7.63
+  },
+  "30": {
+   "flexion": 11.33,
+   "extension": 7.19
+  },
+  "40": {
+   "flexion": 11.11,
+   "extension": 6.64
+  },
+  "50": {
+   "flexion": 10.47,
+   "extension": 6.04
+  },
+  "60": {
+   "flexion": 9.4,
+   "extension": 5.43
+  }
+ },
+ "humerus_length_m": 0.291,
+ "model_peak_elbow_flexion_Nm": 64.6,
+ "model_peak_elbow_flexion_angle_deg": 90,
+ "lock_angle_deg": 10,
+ "flexion_at_lock_fraction_of_peak": 0.468,
+ "model_peak_wrist_extension_Nm": 8.09,
+ "wrist_extension_at_60deg_flexion_Nm": 5.43
+}

@@ -23,7 +23,7 @@
 ## suite checks the mirror symmetry in sport mode on every state and pair.
 
 import std/math
-import core, params, body
+import core, params, body, physics
 
 type
   EventTag* = enum
@@ -129,9 +129,14 @@ proc grip(p: Params, w: Who): float {.inline.} =
   ## Strength contest in any grappling exchange.
   pow(strength(p, w) / strength(p, w.other), p.strengthGrapple)
 
-proc lever(p: Params, w: Who): float {.inline.} =
-  ## Throws and trips: the lower centre of gravity gets under the other.
-  pow(height(p, w.other) / height(p, w), p.throwHeight)
+proc tossed(p: Params, c: Ctx, w: Who): float {.inline.} =
+  ## Throws and trips once the entry is there: can your force tip him over his
+  ## base (his mass, centre of mass, bracing strength and condition)?
+  throwFeasible(p, w, w.other, c.s.f[w.other].cond)
+
+proc lockedOn(p: Params, c: Ctx, w: Who): float {.inline.} =
+  ## Joint locks once the limb is isolated: does your torque overpower his arm?
+  lockOverpower(p, w, w.other, c.s.f[w.other].cond)
 
 proc moveMult(p: Params, c: Ctx, w: Who): float =
   if c.s.f[w].legs: p.legsMove else: 1.0
@@ -463,7 +468,7 @@ proc standingDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
     elif oa in {aRetreat, aFlee}: m *= p.trapVsRetreat
     result = binaryEvents(p, (if r == rClose: p.trapClose else: p.trapMid) * m)
   of aTrip:
-    var m = skill(p, c, w) * grappleVuln(p, c, o) * angleMult(p, c, w) * grip(p, w) * lever(p, w) * interrupt
+    var m = skill(p, c, w) * angleMult(p, c, w) * tossed(p, c, w) * interrupt
     if oa == aAdvance: m *= p.tripVsAdvance
     elif oa in {aHaymaker, aRoundKick, aLowKick}: m *= p.tripVsCommit
     elif oa in {aRetreat, aFlee}: m *= 0.3
@@ -714,7 +719,7 @@ proc clinchDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
     let base = if lvl < 0: p.pummelRecover else: p.pummelGain
     result = binaryEvents(p, base * skill(p, c, w) * grip(p, w) * interrupt)
   of aThrow:
-    var m = skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * lever(p, w) * interrupt
+    var m = skill(p, c, w) * tossed(p, c, w) * interrupt
     if oa == aKnee: m *= p.throwVsKnee
     if oa == aCover: m *= p.throwVsCover
     let base = if lvl > 0: p.throwDom elif lvl < 0: p.throwSub else: p.throwEven
@@ -739,12 +744,13 @@ proc clinchDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
     if oa == aCover: m *= p.chokeVsCover
     result = binaryEvents(p, p.chokeClinch * m)
   of aTrip:
-    var m = skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * lever(p, w) * interrupt
+    var m = skill(p, c, w) * tossed(p, c, w) * interrupt
     if oa == aKnee: m *= p.throwVsKnee
     let base = if lvl > 0: p.tripClinchDom elif lvl < 0: p.tripClinchSub else: p.tripClinchEven
     result = landingEvents(p, c, w, base * m, aTrip)
   of aJointLock:
-    var m = skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * interrupt
+    # isolating the arm (easier if he is off balance or stunned) x the torque contest
+    var m = skill(p, c, w) * grappleVuln(p, c, o) * lockedOn(p, c, w) * interrupt
     if oa == aCover: m *= p.lockVsCover
     let base = if lvl > 0: p.lockClinchDom elif lvl < 0: p.lockClinchSub else: p.lockClinchEven
     result = binaryEvents(p, base * m)
@@ -781,7 +787,7 @@ proc resolveClinch(p: Params, c: Ctx, raws: var seq[Raw]) =
       for (kdB, pkB) in coin(if kdRisk[wB]: p.knockdown else: 0.0):
         for (offA, poA) in coin(combineOff(offSrc[wA])):
           for (offB, poB) in coin(combineOff(offSrc[wB])):
-           for (fin, pf) in coin(if lockedBy >= 0: p.lockFinish else: 0.0):
+           for (fin, pf) in coin(if lockedBy >= 0: lockFinishChance(p, Who(lockedBy), Who(lockedBy).other) else: 0.0):
             let pr = prob * pkA * pkB * poA * poB * pf
             if pr <= 0.0: continue
             var o = base
@@ -842,8 +848,7 @@ proc behindDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
     if oa == aCover: m *= p.chokeVsCover
     result = binaryEvents(p, p.chokeBehind * m)
   of aThrow:
-    let ps = clampP(p, p.throwBehind * skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) *
-                       lever(p, w) * interrupt)
+    let ps = clampP(p, p.throwBehind * skill(p, c, w) * tossed(p, c, w) * interrupt)
     if ps < 1.0: result.add Ev(kind: evFail, p: 1.0 - ps)
     if ps > 0.0:
       let dist = impactEvents(p, c, w, vzBackOfHead, p.force[aThrow] * p.forceScale, p.stunScale, 0.0)
@@ -932,12 +937,11 @@ proc armDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
     return strikeEvents(p, c, w, a, p.hitScale * table * m, fm)
   case a
   of aJointLock:
-    var m = skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * interrupt
+    var m = skill(p, c, w) * grappleVuln(p, c, o) * lockedOn(p, c, w) * interrupt
     if oa == aCover: m *= p.lockVsCover
     result = binaryEvents(p, p.lockArm * m)
   of aTrip:
-    result = landingEvents(p, c, w, p.tripArm * skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) *
-                           lever(p, w) * interrupt, aTrip)
+    result = landingEvents(p, c, w, p.tripArm * skill(p, c, w) * tossed(p, c, w) * interrupt, aTrip)
   of aGrab:
     let base = if controller: p.armToClinch else: p.armTieUp
     result = binaryEvents(p, base * skill(p, c, w) * grip(p, w) * interrupt)
@@ -986,7 +990,7 @@ proc resolveArm(p: Params, c: Ctx, raws: var seq[Raw]) =
       for (kdB, pkB) in coin(if kdRisk[wB]: p.knockdown else: 0.0):
         for (offA, poA) in coin(combineOff(offSrc[wA])):
           for (offB, poB) in coin(combineOff(offSrc[wB])):
-           for (fin, pf) in coin(if locked: p.lockFinish else: 0.0):
+           for (fin, pf) in coin(if locked: lockFinishChance(p, x, y) else: 0.0):
             for (kept, pk) in coin(keep):
               let pr = prob * pkA * pkB * poA * poB * pf * pk
               if pr <= 0.0: continue

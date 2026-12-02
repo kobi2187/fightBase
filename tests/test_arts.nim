@@ -1,7 +1,7 @@
 ## Martial arts, the opponent's build and the engine database plan.
 
 import std/[unittest, sets]
-import solver/[core, params, rules, game, solve, engine_db]
+import solver/[core, params, rules, game, solve, engine_db, physics]
 
 const small = Dims(damageLevels: 2)
 
@@ -66,3 +66,31 @@ suite "engine database":
     for s in planSetups(true): keys.incl s.key
     check keys.len == planSetups(true).len
     check defenderName("trained", ["judo", "aikido"]) == "trained+aikido+judo"
+
+suite "mechanics of locks and throws (physics.nim)":
+  test "a lock overpowers a resisting arm once isolated, less against a stronger man":
+    var p = defaultParams()
+    let normal = lockOverpower(p, wA, wB, cOk)
+    check normal > 0.85
+    p.strengthB = 1.2
+    check lockOverpower(p, wA, wB, cOk) < normal
+    check lockOverpower(p, wA, wB, cOff) > lockOverpower(p, wA, wB, cOk)
+
+  test "the applied torque exceeds the elbow's injury threshold; relief keeps some from ending it":
+    let p = defaultParams()
+    check lockAppliedTorque(p, wA, wB) > p.elbowInjuryTorque
+    check lockInjury(p, wA, wB) > 0.9
+    check abs(lockFinishChance(p, wA, wB) - lockInjury(p, wA, wB) * (1.0 - p.lockRelief)) < 1e-12
+
+  test "bigger and stronger men are harder to throw; off balance they go over":
+    var p = defaultParams()
+    let base = throwFeasible(p, wA, wB, cOk)
+    check throwFeasible(p, wA, wB, cOff) > base
+    check throwFeasible(p, wA, wB, cStunned) > throwFeasible(p, wA, wB, cOff)
+    p.heightB = 1.1
+    check throwFeasible(p, wA, wB, cOk) < base
+    p.heightB = 1.0
+    p.strengthB = 1.2
+    check throwFeasible(p, wA, wB, cOk) < base
+    p.strengthB = 0.8
+    check throwFeasible(p, wA, wB, cOk) > base
