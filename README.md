@@ -63,7 +63,9 @@ position. Pick a matchup and a starting situation. It shows:
 - his replies, with how often he plays each one;
 - the exact distribution of what happens next.
 
-Click a result to play that beat in 3D and step to the next position, or press
+By default you are cornered: the game is solved without Flee, so the
+engine has to deal with him instead of running. Tick **You can run away** for
+the original game. Click a result to play that beat in 3D and step to the next position, or press
 **Play the best line** to watch a whole encounter under optimal play. These
 numbers are the solver's own. The rules are compiled to JavaScript
 (`src/engine_js.nim` → `engine/fightbase_engine.js`), and

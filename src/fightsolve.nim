@@ -34,7 +34,9 @@ Commands
                 value of every position; the viewer recomputes moves and
                 outcomes with the rules compiled to JavaScript). --a, --b;
                 --out FILE (.js or .json; default engine/values/<a>-vs-<b>.js);
-                --a all writes every defender/attacker pair.
+                --a all writes every defender/attacker pair, each both as
+                usual and cornered (-noflee: you cannot run away);
+                --no-flee writes only the cornered game.
 
 Options
   --a NAME / --b NAME     profiles: defenders trained, untrained; attackers
@@ -99,6 +101,7 @@ type Opts = object
   fA, fB: Fighter
   deep: DeepConfig
   planOnly, renderOnly: bool
+  noFlee: bool
   spec, resultFile: string
 
 proc parseOpts(): Opts =
@@ -108,7 +111,7 @@ proc parseOpts(): Opts =
                 targets: "data/calibration_targets.json")
   var p = initOptParser(commandLineParams(), shortNoVal = {'h'},
                         longNoVal = @["fine", "quiet", "sport", "no-robustness", "help",
-                                      "no-pairs", "plan-only", "render-only",
+                                      "no-pairs", "plan-only", "render-only", "no-flee",
                                       "a-off", "a-stun", "a-lead", "a-legs",
                                       "b-off", "b-stun", "b-lead", "b-legs"])
   for kind, key, val in p.getopt():
@@ -148,6 +151,7 @@ proc parseOpts(): Opts =
       of "defenders": result.deep.defenders = val.split(',')
       of "plan-only": result.planOnly = true
       of "render-only": result.renderOnly = true
+      of "no-flee": result.noFlee = true
       of "spec": result.spec = val
       of "result": result.resultFile = val
       of "a-dmg": result.fA.dmg = parseInt(val)
@@ -346,22 +350,28 @@ proc cmdEngine(o: Opts) =
     for d in ["trained", "untrained"]:
       for a in ["brawler", "striker", "grappler"]: pairs.add (d, a)
   else: pairs.add (o.a, o.b)
+  # --a all writes every matchup twice: as usual, and with the defender cornered
+  # (no Flee, so running away is impossible); --no-flee writes only the latter.
+  let variants = if o.a == "all": @[false, true] else: @[o.noFlee]
   for (d, a) in pairs:
+   for cornered in variants:
     var oo = o
     oo.a = d
     oo.b = a
-    let st = setup(oo, scenarioStates())
+    var st = setup(oo, scenarioStates())
+    if cornered: st.a.excl aFlee
     let g = build(st)
     var sol = solveGame(g, o.tol)
     certify(g, sol)
+    let key = &"{d}-vs-{a}" & (if cornered: "-noflee" else: "")
     let path = if o.outFile.len > 0 and pairs.len == 1 and o.outFile.splitFile.ext in [".js", ".json"]: o.outFile
-               else: (if o.outFile.len > 0: o.outFile else: "engine/values") / &"{d}-vs-{a}.js"
+               else: (if o.outFile.len > 0: o.outFile else: "engine/values") / key & ".js"
     createDir(path.parentDir)
-    let doc = $valuesData(g, sol, d, a)
+    let doc = $valuesData(g, sol, d, a, key)
     # A .js file registers itself, so the viewer can load it from disk (file://),
     # where fetching JSON is blocked; a .json file is the bare document.
     if path.endsWith(".js"):
-      writeFile(path, &"(window.fbValues = window.fbValues || {{}})[\"{d}-vs-{a}\"] = {doc};\n")
+      writeFile(path, &"(window.fbValues = window.fbValues || {{}})[\"{key}\"] = {doc};\n")
     else: writeFile(path, doc)
     echo &"Wrote {g.states.len} positions to {path} ({getFileSize(path) div 1024} KiB, exploitability {sol.worstExploitability:.1e})"
 

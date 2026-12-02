@@ -124,6 +124,8 @@
         <select id="engAtt" aria-label="Attacker"><option value="brawler">Brawler</option><option value="striker">Striker</option><option value="grappler">Grappler</option></select>
         <button id="engLoad">Load</button>
       </div>
+      <label class="hint" title="Unchecked: you are cornered, Flee is not one of your moves, so the engine has to deal with him">
+        <input type="checkbox" id="engFlee"> You can run away</label>
       <p class="hint" id="engStatus">The engine runs the solver's own rules in the browser over the solved values of every position.</p>
       <h3>Start from</h3>
       <div class="chips" id="engStarts"></div>
@@ -1402,7 +1404,8 @@ async function engineLoad(key, text) {
     const info = JSON.parse(fbLoad(text));
     if (info.error) throw new Error(info.error);
     Object.assign(eng, { ready: true, key, info, history: [] });
-    st.textContent = `${info.defender} vs ${info.attacker}: ${info.positions.toLocaleString()} solved positions. Pick a starting situation.`;
+    st.textContent = `${info.defender} vs ${info.attacker}${/noflee/.test(key) ? ', cornered (no running away)' : ''}: ` +
+      `${info.positions.toLocaleString()} solved positions. Pick a starting situation.`;
     renderStarts();
     await engineGo(info.starts[0].code, null);
     frameCamera('side');
@@ -1742,17 +1745,26 @@ function engineSample() {
   if (!eng.outs || !eng.outs.length) return;
   playOutcome(eng.outs[sampleIndex(eng.outs.map(o => o.p))]);
 }
+// Cornered by default: the values come from a game solved without Flee (`-noflee`), so the
+// engine's best lines fight it out instead of running.
+const engKey = () => `${document.getElementById('engDef').value}-vs-${document.getElementById('engAtt').value}` +
+  (document.getElementById('engFlee').checked ? '' : '-noflee');
 function enterEngine() {
   state.mode = 'engine'; state.playing = false;
   if (!eng.ready) {
-    const key = `${document.getElementById('engDef').value}-vs-${document.getElementById('engAtt').value}`;
+    const key = engKey();
     engineLoad(key);
   } else if (eng.cur) showScene(sceneFor(stateOf(eng.cur)), false);
 }
 document.getElementById('engLoad').onclick = () => {
   if (eng.busy || eng.lineRunning) return;
   eng.ready = false;
-  engineLoad(`${document.getElementById('engDef').value}-vs-${document.getElementById('engAtt').value}`);
+  engineLoad(engKey());
+};
+document.getElementById('engFlee').onchange = () => {
+  if (eng.busy || eng.lineRunning) return;
+  eng.ready = false;
+  engineLoad(engKey());
 };
 document.getElementById('engFile').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
@@ -1805,7 +1817,8 @@ frame();
 if (params.get('engine')) {
   const [d, a] = params.get('engine').split('-vs-');
   if (d) document.getElementById('engDef').value = d;
-  if (a) document.getElementById('engAtt').value = a;
+  if (a) document.getElementById('engAtt').value = a.replace(/-noflee$/, '');
+  document.getElementById('engFlee').checked = !!a && !/-noflee$/.test(a);
   showTab('engine');
 }
 

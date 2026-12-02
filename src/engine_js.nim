@@ -67,8 +67,15 @@ proc load(text: string): JsonNode =
     E.p = effective(defaultParams())
   E.d = Dims(damageLevels: j["damageLevels"].getInt)
   E.mode = if j{"mode"}.getStr == "sport": mSport else: mSelfDefense
-  E.arsenal = [findStyle(j["defender"].getStr).arsenal + CoreActions,
-               findStyle(j["attacker"].getStr).arsenal + CoreActions]
+  if j.hasKey("arsenal"):
+    # The move sets exactly as the solver used them (e.g. a cornered defender without Flee).
+    for w in Who:
+      var xs: set[Action]
+      for a in j["arsenal"][$w]: xs.incl parseAction(a.getStr)
+      E.arsenal[w] = xs
+  else:
+    E.arsenal = [findStyle(j["defender"].getStr).arsenal + CoreActions,
+                 findStyle(j["attacker"].getStr).arsenal + CoreActions]
   E.values = newSeq[float](stateCount(E.d))
   for v in E.values.mitems: v = NaN
   # values: [[code, value], ...] for every reachable position
