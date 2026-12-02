@@ -81,11 +81,21 @@ The arts add moves and a position to the model:
 - **Palm strike and chain punches.**
 - **Trips and joint locks:** these come from the clinch and from arm control as well.
 
-Their success rates are pressure-tested: they are rates against a resisting attacker, and
-they rise when he is off balance or stunned. They are first estimates, still to be
-replaced by biomechanical models. The attacker's height scales reach (land chances
-at kicking and punching range) and leverage (throws and trips); his strength scales
-force and every grappling contest.
+Joint locks, throws and trips follow `src/solver/physics.nim`, which assumes flawless
+technique against a hard, fully resisting opponent (`docs/PHYSICS.md` has the sources).
+Each one splits into an entry, which remains the real contest against resistance:
+isolating his limb, or getting under him from a direction he isn't braced against.
+What follows the entry comes from mechanics:
+- **Locks:** your torque through his forearm against his elbow strength, then against
+  the joint's injury threshold.
+- **Throws and trips:** your force against what it takes to tip his mass over its base
+  while he braces.
+
+The attacker's height scales reach (land chances at kicking and punching range). His
+height and strength act on throws and locks through his mass, centre-of-mass height
+and muscle strength, and strength also scales striking force and the other grappling
+contests. The other new moves (redirect, trap, block-strike) use pressure-tested
+rates, still to be modelled.
 
 These numbers are the solver's own. The native solver writes the solved value of
 every position of every setup into one SQLite database

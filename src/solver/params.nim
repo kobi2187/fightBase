@@ -40,7 +40,6 @@ type
     reachMid*: float        ## ... at punching range
     strengthForce*: float   ## strike force x strength ^ this
     strengthGrapple*: float ## grappling success x (your strength / his) ^ this
-    throwHeight*: float     ## throws and trips x (his height / yours) ^ this: the lower centre of gravity gets under the other
 
     # ---- global calibration knobs ----------------------------------------
     forceScale*: float      ## technique force -> target-threshold scale
@@ -140,7 +139,7 @@ type
     pummelRecover*: float   ## P(get back to even from an inferior grip)
     domStrike*: float       ## x mult on clinch strikes from the dominant grip
     subStrike*: float       ## x mult on clinch strikes from the inferior grip
-    throwDom*: float        ## throw/trip success from the dominant grip
+    throwDom*: float        ## P(a throw entry he is not braced against) from the dominant grip; physics.nim decides if he goes over
     throwEven*: float       ## ... from an even clinch
     throwSub*: float        ## ... from the inferior grip
     throwVsKnee*: float     ## x mult on throws vs a fighter standing on one leg to knee
@@ -150,7 +149,7 @@ type
     chokeClinch*: float     ## P(front choke/headlock finish from the dominant grip)
     chokeBehind*: float     ## P(rear choke finish while behind)
     chokeVsCover*: float    ## x mult on chokes vs a fighter protecting the neck
-    throwBehind*: float     ## P(dragging/slamming down a fighter held from behind)
+    throwBehind*: float     ## P(an entry to drag/slam down a fighter held from behind); physics.nim decides if he goes over
     turnBase*: float        ## P(turning to face a fighter holding you from behind)
     turnVsHold*: float      ## x mult on turning vs a fighter concentrating on control
 
@@ -180,8 +179,27 @@ type
     lockClinchEven*: float  ## ... from an even clinch
     lockClinchSub*: float   ## ... while held in a headlock/dominant grip (release-and-lock)
     lockVsCover*: float     ## x mult on locks vs a fighter who keeps the arms tight
-    lockFinish*: float      ## P(a successful lock ends it: joint damaged or full control); otherwise he is taken down hurt
-    tripClose*: float       ## P(trip/reap from close range, no grip)
+    # lockArm/lockClinch*: P(isolating the limb) against a resisting opponent;
+    # trip*/throw*: P(an entry he is not braced against). What happens after
+    # the entry comes from physics.nim (flawless technique, hard opponent).
+
+    # ---- mechanics of locks, throws and trips (physics.nim, docs/PHYSICS.md) --
+    lockForce*: float       ## N: two-hand pull plus body weight applied at his wrist
+    forearmLever*: float    ## m: his forearm as the lever arm on the elbow (average adult)
+    elbowFlexTorque*: float ## Nm: his isometric elbow flexion strength (adult man ~66)
+    lockSharpness*: float   ## how decisively a torque advantage wins: P = logistic(k ln(applied/resisting))
+    elbowInjuryTorque*: float ## Nm: median elbow hyperextension injury torque (female cadavers 56, scaled to a man)
+    elbowInjurySigma*: float ## spread (log) of the injury threshold
+    lockRelief*: float      ## P(he relieves a lock that went on by dropping or rolling with it; then he is down, hurt)
+    massRef*: float         ## kg: body mass of an average adult man (you)
+    comHeight*: float       ## m: centre-of-mass height standing (average adult man)
+    baseHalfWidth*: float   ## m: distance from his centre of mass to the edge of his base in the throw's direction
+    braceFactor*: float     ## x the static tipping force when he braces against it with full strength
+    resistOff*: float       ## fraction of his resistance left while off-balance
+    resistStunned*: float   ## ... while stunned
+    throwForceRef*: float   ## N: what a thrower puts into the opponent through legs, hips and grips
+    throwSharpness*: float  ## how decisively a force advantage wins: P = logistic(k ln(force/tipping force))
+    tripClose*: float       ## P(a trip/reap entry from close range, no grip); physics.nim decides if he goes over
     tripArm*: float         ## ... from arm control
     tripClinchDom*: float   ## ... from the dominant clinch grip
     tripClinchEven*: float  ## ... from an even clinch
@@ -221,7 +239,7 @@ proc defaultParams*(): Params =
   result = Params(
     stopChance: 0.04, maxProb: 0.95,
     heightB: 1.0, strengthB: 1.0, reachLong: 1.5, reachMid: 0.8, strengthForce: 1.0,
-    strengthGrapple: 0.8, throwHeight: 0.8,
+    strengthGrapple: 0.8,
     harmPerLevel: 0.2, harmDown: 0.15, harmPinned: 0.15,
     decisionWeight: 0.15, decisionTop: 0.06, decisionDominant: 0.12, refStandUp: 0.3,
     forceScale: 0.35, effBase: 0.2, effSlope: 0.2, precisionScale: 1.0,
@@ -244,9 +262,9 @@ proc defaultParams*(): Params =
     sprawlBack: 0.25, guillotine: 0.12, shootVsCommit: 1.4, shootVsRetreat: 0.5,
     shootVsAdvance: 1.2, shootBoth: 0.5, grabClose: 0.55, grabMid: 0.3,
     grabVsRetreat: 0.3, pummelGain: 0.35, pummelRecover: 0.45, domStrike: 1.5,
-    subStrike: 0.5, throwDom: 0.40, throwEven: 0.22, throwSub: 0.08,
+    subStrike: 0.5, throwDom: 0.55, throwEven: 0.30, throwSub: 0.11,
     throwVsKnee: 1.4, throwVsCover: 0.7, breakBase: 0.6, breakVsDom: 0.6,
-    chokeClinch: 0.15, chokeBehind: 0.25, chokeVsCover: 0.4, throwBehind: 0.35,
+    chokeClinch: 0.15, chokeBehind: 0.25, chokeVsCover: 0.4, throwBehind: 0.48,
     turnBase: 0.35, turnVsHold: 0.6,
     followBase: 0.85, followVsGetUp: 0.45, getUpVsStrike: 0.5,
     poundGuard: 0.30, poundMount: 0.55, poundBack: 0.45,
@@ -258,10 +276,14 @@ proc defaultParams*(): Params =
     redirectOff: 0.6, trapMid: 0.12, trapClose: 0.28, trapVsStrike: 1.3,
     trapVsCover: 1.1, trapVsRetreat: 0.3, armKeep: 0.75, stripBase: 0.45,
     stripVsHold: 0.6, armTieUp: 0.5, armToClinch: 0.6,
-    lockArm: 0.25, lockClinchDom: 0.15, lockClinchEven: 0.07, lockClinchSub: 0.06,
-    lockVsCover: 0.8, lockFinish: 0.35,
-    tripClose: 0.10, tripArm: 0.30, tripClinchDom: 0.30, tripClinchEven: 0.18,
-    tripClinchSub: 0.06, tripVsAdvance: 1.5, tripVsCommit: 1.6)
+    lockArm: 0.27, lockClinchDom: 0.16, lockClinchEven: 0.075, lockClinchSub: 0.065,
+    lockVsCover: 0.8,
+    lockForce: 600.0, forearmLever: 0.27, elbowFlexTorque: 66.0, lockSharpness: 3.0,
+    elbowInjuryTorque: 75.0, elbowInjurySigma: 0.35, lockRelief: 0.4,
+    massRef: 80.0, comHeight: 0.98, baseHalfWidth: 0.16, braceFactor: 4.0,
+    resistOff: 0.5, resistStunned: 0.25, throwForceRef: 700.0, throwSharpness: 3.0,
+    tripClose: 0.14, tripArm: 0.42, tripClinchDom: 0.42, tripClinchEven: 0.25,
+    tripClinchSub: 0.08, tripVsAdvance: 1.5, tripVsCommit: 1.6)
 
   # Redirecting needs a committed attack to blend with: big, telegraphed
   # pushes, grabs and swings are the realistic cases; fast straight strikes
@@ -430,6 +452,9 @@ proc isProbability*(name: string): bool =
                  "throwVsKnee", "kneeVsShoot", "poundExposes", "passExposes",
                  "fleeAttackerHurt", "fleeAttackerLegs", "forceScale", "hitScale",
                  "trapVsStrike", "trapVsCover", "tripVsAdvance", "tripVsCommit",
+                 "lockForce", "forearmLever", "elbowFlexTorque", "lockSharpness",
+                 "elbowInjuryTorque", "elbowInjurySigma", "massRef", "comHeight",
+                 "baseHalfWidth", "braceFactor", "throwForceRef", "throwSharpness",
                  "precisionScale",
                  "damageScale", "stunScale", "legsScale", "grappleScale",
                  "submissionScale"]
@@ -495,7 +520,7 @@ proc diff*(a, b: Params): Table[string, (float, float)] =
 # ---------------------------------------------------------------------------
 
 const physiqueParams* = ["heightB", "strengthB", "reachLong", "reachMid", "strengthForce",
-                         "strengthGrapple", "throwHeight"]
+                         "strengthGrapple"]
   ## Describe the matchup; never perturbed as "assumptions".
 
 const paramFamilies* = [
@@ -530,9 +555,13 @@ const paramFamilies* = [
                      "trapMid", "trapClose", "trapVsStrike", "trapVsCover", "trapVsRetreat",
                      "armKeep", "stripBase", "stripVsHold", "armTieUp", "armToClinch",
                      "hitArm.*", "hitArmFree.*", "lockArm", "lockClinchDom", "lockClinchEven",
-                     "lockClinchSub", "lockVsCover", "lockFinish", "tripClose", "tripArm",
+                     "lockClinchSub", "lockVsCover", "tripClose", "tripArm",
                      "tripClinchDom", "tripClinchEven", "tripClinchSub", "tripVsAdvance",
                      "tripVsCommit"]),
+  ("mechanics of locks & throws", @["lockForce", "forearmLever", "elbowFlexTorque",
+                     "lockSharpness", "elbowInjuryTorque", "elbowInjurySigma", "lockRelief",
+                     "massRef", "comHeight", "baseHalfWidth", "braceFactor", "resistOff",
+                     "resistStunned", "throwForceRef", "throwSharpness"]),
   ("down & ground", @["followBase", "followVsGetUp", "getUpVsStrike", "poundGuard",
                       "poundMount", "poundBack", "passGuard", "passMount", "subMount",
                       "subBack", "guardSub", "sweep", "escapeMount", "escapeBack",
