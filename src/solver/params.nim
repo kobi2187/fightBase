@@ -186,7 +186,8 @@ type
     # ---- mechanics of locks, throws and trips (physics.nim, docs/PHYSICS.md) --
     lockForce*: float       ## N: two-hand pull plus body weight applied at his wrist
     forearmLever*: float    ## m: his forearm as the lever arm on the elbow (average adult)
-    elbowFlexTorque*: float ## Nm: his isometric elbow flexion strength (adult man ~66)
+    elbowFlexTorque*: float ## Nm: his peak isometric elbow flexion strength (adult man ~66, at 90 degrees)
+    lockAngleFraction*: float ## his flexion torque at the lock angle (10 degrees) / peak: 0.468 from OpenSim arm26 (data/biomech.json)
     lockSharpness*: float   ## how decisively a torque advantage wins: P = logistic(k ln(applied/resisting))
     elbowInjuryTorque*: float ## Nm: median elbow hyperextension injury torque (female cadavers 56, scaled to a man)
     elbowInjurySigma*: float ## spread (log) of the injury threshold
@@ -278,7 +279,7 @@ proc defaultParams*(): Params =
     stripVsHold: 0.6, armTieUp: 0.5, armToClinch: 0.6,
     lockArm: 0.27, lockClinchDom: 0.16, lockClinchEven: 0.075, lockClinchSub: 0.065,
     lockVsCover: 0.8,
-    lockForce: 600.0, forearmLever: 0.27, elbowFlexTorque: 66.0, lockSharpness: 3.0,
+    lockForce: 600.0, forearmLever: 0.27, elbowFlexTorque: 66.0, lockAngleFraction: 0.468, lockSharpness: 3.0,
     elbowInjuryTorque: 75.0, elbowInjurySigma: 0.35, lockRelief: 0.4,
     massRef: 80.0, comHeight: 0.98, baseHalfWidth: 0.16, braceFactor: 4.0,
     resistOff: 0.5, resistStunned: 0.25, throwForceRef: 700.0, throwSharpness: 3.0,
@@ -558,7 +559,7 @@ const paramFamilies* = [
                      "lockClinchSub", "lockVsCover", "tripClose", "tripArm",
                      "tripClinchDom", "tripClinchEven", "tripClinchSub", "tripVsAdvance",
                      "tripVsCommit"]),
-  ("mechanics of locks & throws", @["lockForce", "forearmLever", "elbowFlexTorque",
+  ("mechanics of locks & throws", @["lockForce", "forearmLever", "elbowFlexTorque", "lockAngleFraction",
                      "lockSharpness", "elbowInjuryTorque", "elbowInjurySigma", "lockRelief",
                      "massRef", "comHeight", "baseHalfWidth", "braceFactor", "resistOff",
                      "resistStunned", "throwForceRef", "throwSharpness"]),

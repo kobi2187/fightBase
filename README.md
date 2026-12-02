@@ -82,7 +82,9 @@ The arts add moves and a position to the model:
 - **Trips and joint locks:** these come from the clinch and from arm control as well.
 
 Joint locks, throws and trips follow `src/solver/physics.nim`, which assumes flawless
-technique against a hard, fully resisting opponent (`docs/PHYSICS.md` has the sources).
+technique against a hard, fully resisting opponent (`docs/PHYSICS.md` has the sources;
+the elbow's strength at the lock angle is calibrated with OpenSim by
+`tools/biomech/opensim_calibrate.py`, with its output in `data/biomech.json`).
 Each one splits into an entry, which remains the real contest against resistance:
 isolating his limb, or getting under him from a direction he isn't braced against.
 What follows the entry comes from mechanics:

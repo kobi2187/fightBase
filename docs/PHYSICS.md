@@ -34,6 +34,34 @@ isolated overpowers even more easily. The physics says that once the limb is iso
 a flawless lock works. Whether you can isolate it is the open question, and the entry
 parameters carry it.
 
+### OpenSim calibration (model version 4)
+
+`tools/biomech/opensim_calibrate.py` runs OpenSim 4.6 on the standard `arm26` model and on
+the Stanford wrist model from opensim-models. It fully activates the muscles and solves
+muscle–tendon equilibrium at each joint angle. Its output is committed in
+`data/biomech.json`.
+
+| | OpenSim | Measured norm | Used for |
+|---|---|---|---|
+| Peak elbow flexion | 64.6 Nm at 90° | 66 Nm in men | Validation: within 2% |
+| Elbow flexion at 10° (an armbar) | 30 Nm, 47% of peak | none | `lockAngleFraction` = 0.468 |
+| Peak elbow extension | about 40 Nm | 56 Nm | Not used (arm26's triceps are weaker than the norm) |
+| Wrist extension, wrist bent 60° | 5.4 Nm (peak 8 Nm) | none | Wrist locks overpower even more easily |
+
+The solver takes the curve's shape from OpenSim and its magnitude from the norms. One
+generic model isn't an average person, so I checked its absolute numbers against the
+norms instead of using them directly.
+
+**What it changed.** His resisting torque at the lock angle dropped from 66 to 31 Nm.
+Once the limb is isolated, a flawless lock goes on 99% of the time, up from 90–94%,
+even against a strong opponent.
+
+**What it didn't change.** P(safe) moved by at most 0.5 points: aikido from the clinch
+against a striker, 51.7% to 52.2%. The other arts didn't move. The lock mechanics were
+never the bottleneck: the outcome is decided by the isolation entry, which is still an
+assumption. Data on how often entries succeed against resistance, such as grappling
+competition statistics, would move the results; more mechanics would not.
+
 ## Throws and trips
 
 | Quantity | Value | Basis |

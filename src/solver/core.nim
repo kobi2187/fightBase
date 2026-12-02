@@ -140,7 +140,7 @@ type
 const
   ## Bump whenever the rules, positions or actions change meaning: cached deep
   ## results and exported values are tied to it.
-  modelVersion* = "3-mechanics"
+  modelVersion* = "4-opensim"
   defaultDims* = Dims(damageLevels: 4)
 
   nz = vzCenterMass  ## "no specific target"

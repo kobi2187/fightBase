@@ -16,7 +16,9 @@
 ##   2004): 50% risk of any injury at 56 Nm, of dislocation at 93 Nm. Adult
 ##   male joints are larger; the default threshold is scaled up to 75 Nm.
 ## - Isometric elbow flexion strength, men: about 66 Nm (extension about
-##   56 Nm); women about half (Med Sci Sports Exerc 2013, n = 419).
+##   56 Nm); women about half (Med Sci Sports Exerc 2013, n = 419). Its
+##   dependence on elbow angle comes from OpenSim (arm26): at the angle where
+##   an armbar bites (10 degrees of flexion) it is 47% of the peak.
 ## - Forearm pronation/supination strength resisting a wrist twist: 13-16 Nm.
 ##
 ## Everything a fighter's build changes goes through his mass, centre-of-mass
@@ -63,8 +65,11 @@ proc lockAppliedTorque*(p: Params, w: Who, o: Who): float =
   p.lockForce * strengthOf(p, w) * p.forearmLever * heightOf(p, o)
 
 proc lockResistTorque*(p: Params, o: Who, c: Cond): float =
-  ## Nm: his elbow flexors fighting the straightening.
-  p.elbowFlexTorque * strengthOf(p, o) * conditionResist(p, c)
+  ## Nm: his elbow flexors fighting the straightening, at the lock angle. Near
+  ## full extension their moment arms are short: OpenSim's arm26 (which
+  ## reproduces the measured 66 Nm peak within 2%) gives 47% of peak at
+  ## 10 degrees of flexion (tools/biomech/opensim_calibrate.py, data/biomech.json).
+  p.elbowFlexTorque * p.lockAngleFraction * strengthOf(p, o) * conditionResist(p, c)
 
 proc lockOverpower*(p: Params, w, o: Who, c: Cond): float =
   ## P(the lock goes on | the limb is isolated): a contest of torques.
