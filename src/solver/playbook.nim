@@ -610,7 +610,8 @@ proc valuesData*(g: Game, sol: Solution, defender, attacker: string, key = ""): 
     var xs = newJArray()
     for a in g.arsenal[w]: xs.add %a.name
     arsenal[$w] = xs
-  %*{"format": "fightbase-values-1", "key": (if key.len > 0: key else: defender & "-vs-" & attacker),
+  %*{"format": "fightbase-values-1", "model": modelVersion,
+     "key": (if key.len > 0: key else: defender & "-vs-" & attacker),
      "defender": defender, "attacker": attacker, "arsenal": arsenal,
      "mode": $g.mode, "damageLevels": g.dims.damageLevels,
      "exploitability": sol.worstExploitability, "effectiveParams": g.params.toJson,
@@ -659,7 +660,7 @@ proc analyseMatch*(base: Setup, defender, attacker: string,
       for r in result.scenarios: t.add r.responses[0].action
       t
     for (fam, members) in paramFamilies:
-      if fam == "sport only": continue
+      if fam in ["sport only", "physique"]: continue
       for factor in [0.75, 1.25]:
         var st2 = st
         st2.params = perturbFamily(st.params, members, factor)

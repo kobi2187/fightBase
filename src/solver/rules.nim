@@ -22,6 +22,7 @@
 ## opponent; the only asymmetry is who may flee in self-defense mode. The test
 ## suite checks the mirror symmetry in sport mode on every state and pair.
 
+import std/math
 import core, params, body
 
 type
@@ -46,6 +47,9 @@ type
     etSweep        ## swept from bottom
     etPass         ## improved top position
     etEscape       ## escaped a bottom position
+    etArm          ## took control of the opponent's arm (redirect or trap)
+    etLock         ## a joint lock went on
+    etStripped     ## stripped a grip on the arm
 
   Outcome* = object
     p*: float
@@ -110,6 +114,25 @@ proc grappleVuln(p: Params, c: Ctx, w: Who): float =
   of cStunned: p.stunGrapple
   of cOk: 1.0
 
+proc height(p: Params, w: Who): float {.inline.} = (if w == wA: 1.0 else: p.heightB)
+proc strength(p: Params, w: Who): float {.inline.} = (if w == wA: 1.0 else: p.strengthB)
+
+proc reach(p: Params, c: Ctx, w: Who): float =
+  ## Longer limbs land more from distance; nothing changes up close.
+  let ratio = height(p, w) / height(p, w.other)
+  case c.s.pos.rangeOf
+  of rLong: pow(ratio, p.reachLong)
+  of rMid: pow(ratio, p.reachMid)
+  of rClose: 1.0
+
+proc grip(p: Params, w: Who): float {.inline.} =
+  ## Strength contest in any grappling exchange.
+  pow(strength(p, w) / strength(p, w.other), p.strengthGrapple)
+
+proc lever(p: Params, w: Who): float {.inline.} =
+  ## Throws and trips: the lower centre of gravity gets under the other.
+  pow(height(p, w.other) / height(p, w), p.throwHeight)
+
 proc moveMult(p: Params, c: Ctx, w: Who): float =
   if c.s.f[w].legs: p.legsMove else: 1.0
 
@@ -149,7 +172,8 @@ proc nextCoil*(f: Fighter, a: Action): Coil =
 
 proc forceOf(p: Params, c: Ctx, w: Who, a: Action): float =
   let f = c.s.f[w]
-  result = p.force[a] * max(0.0, 1.0 - p.damagePenalty * f.dmg.float)
+  result = p.force[a] * max(0.0, 1.0 - p.damagePenalty * f.dmg.float) *
+           pow(strength(p, w), p.strengthForce)
   if not loaded(f, a): result *= p.unloadedPower
   case f.cond
   of cOff: result *= p.offPower
@@ -208,6 +232,17 @@ proc binaryEvents(p: Params, success: float): seq[Ev] =
   if ps < 1.0: result.add Ev(kind: evFail, p: 1.0 - ps)
 
 proc succeeded(e: Ev): bool {.inline.} = e.kind in {evLand, evSuccess}
+
+proc landingEvents(p: Params, c: Ctx, w: Who, success: float, a: Action): seq[Ev] =
+  ## A throw or trip: fails, or puts the opponent down; the landing itself can hurt.
+  let ps = clampP(p, success)
+  if ps < 1.0: result.add Ev(kind: evFail, p: 1.0 - ps)
+  if ps > 0.0:
+    let dist = impactEvents(p, c, w, vzBackOfHead, p.force[a] * p.forceScale, p.stunScale, 0.0)
+    for dmg in 0 .. 2:
+      for stun in 0 .. 1:
+        let q = dist[dmg][stun][0]
+        if q > 1e-15: result.add Ev(kind: evSuccess, dmg: dmg, stun: stun == 1, p: ps * q)
 
 proc interruptFactor(p: Params, faster: Action): float =
   1.0 - (if tech[faster].mech in {mkLinear, mkWhip, mkPush}: p.interruptLight
@@ -268,12 +303,13 @@ proc legalActions*(p: Params, s: State, w: Who, arsenal: set[Action], d: Dims,
     let r = pos.rangeOf
     cand = {aRetreat, aCover, aCounter, aFeint, aShoot, aSprawl}
     if r != rClose: cand.incl aAdvance
-    if r != rLong: cand = cand + {aCircle, aSlip, aParry, aGrab}
+    if r != rLong: cand = cand + {aCircle, aSlip, aParry, aGrab, aRedirect, aTrap}
     if r == rLong: cand.incl aFlee
+    if r == rClose: cand.incl aTrip
     for a in StandingStrikes + {aHeadbutt, aPush}:
       if hitAt(p, a, r) > 0.0: cand.incl a
   elif pos in ClinchPositions:
-    cand = {aPummel, aThrow, aBreak, aCover}
+    cand = {aPummel, aThrow, aBreak, aCover, aTrip, aJointLock}
     for a in Action:
       if p.hitClinch[a] > 0.0: cand.incl a
     if pos.clinchLevel(w) > 0: cand.incl aChoke
@@ -284,6 +320,15 @@ proc legalActions*(p: Params, s: State, w: Who, arsenal: set[Action], d: Dims,
       cand = {aTurn, aCover}
       for a in Action:
         if p.hitBehind[a] > 0.0: cand.incl a
+  elif pos in ArmPositions:
+    if pos.advantaged == ord(w):
+      cand = {aJointLock, aTrip, aGrab, aBreak, aHold}
+      for a in Action:
+        if p.hitArm[a] > 0.0: cand.incl a
+    else:
+      cand = {aBreak, aCover, aGrab}
+      for a in Action:
+        if p.hitArmFree[a] > 0.0: cand.incl a
   elif pos in OverPositions:
     if pos.isDown(w): cand = {aGetUp, aUpkick, aCover}
     else: cand = {aFollow, aBackOff, aStomp, aFlee}
@@ -320,7 +365,7 @@ proc standingDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
   let r = c.s.pos.rangeOf
   if a in StandingStrikes + {aHeadbutt, aPush}:
     let mech = tech[a].mech
-    var m = skill(p, c, w) * exposure(p, c, o) * angleMult(p, c, w) * interrupt
+    var m = skill(p, c, w) * exposure(p, c, o) * angleMult(p, c, w) * reach(p, c, w) * interrupt
     var fm = 1.0
     let low = targetZone(c, w, a) in LegZones + {vzGroin}
     case oa
@@ -348,13 +393,17 @@ proc standingDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
       if a in Punches: m *= p.shootDuck
       elif a == aKnee: m *= p.kneeVsShoot
     of aSprawl: m *= p.sprawlExposed
+    of aRedirect:
+      m *= (if a in Kicks: 0.5 * (1.0 + p.redirectStrikeVs[mech]) else: p.redirectStrikeVs[mech])
+    of aBlockStrike:
+      m *= (if a in Kicks: 0.5 * (1.0 + p.blockStrikeVs[mech]) else: p.blockStrikeVs[mech])
     else: discard
     if oa in Committing and mech in {mkLinear, mkWhip, mkPush}:
       m *= p.interceptHit
     return strikeEvents(p, c, w, a, hitAt(p, a, r) * m, fm)
   case a
   of aShoot:
-    var m = skill(p, c, w) * angleMult(p, c, w) * grappleVuln(p, c, o) * interrupt
+    var m = skill(p, c, w) * angleMult(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * interrupt
     case oa
     of aSprawl: m *= p.sprawlStop
     of aRetreat, aFlee: m *= p.shootVsRetreat
@@ -382,7 +431,7 @@ proc standingDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
     if oa == aGrab:
       result.add Ev(kind: evSuccess, p: 1.0)
     else:
-      var m = skill(p, c, w) * angleMult(p, c, w) * grappleVuln(p, c, o) * interrupt
+      var m = skill(p, c, w) * angleMult(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * interrupt
       if oa in {aRetreat, aFlee}: m *= p.grabVsRetreat
       result = binaryEvents(p, (if r == rClose: p.grabClose else: p.grabMid) * m)
   of aCircle:
@@ -392,7 +441,7 @@ proc standingDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
   of aCounter:
     if oa in StandingStrikes:
       let land = p.hitScale * p.counterHit * skill(p, c, w) * exposure(p, c, o) *
-                 angleMult(p, c, w) * interrupt
+                 angleMult(p, c, w) * reach(p, c, w) * interrupt
       result = strikeEvents(p, c, w, aCounter, land, 1.0)
     else:
       result.add Ev(kind: evNone, p: 1.0)   # nothing to counter
@@ -401,6 +450,24 @@ proc standingDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
       result = binaryEvents(p, p.feintDraw * skill(p, c, w))
     else:
       result.add Ev(kind: evNone, p: 1.0)
+  of aRedirect:
+    # Only a committed attack gives something to blend with.
+    if p.redirectVs[oa] > 0.0:
+      result = binaryEvents(p, p.redirectVs[oa] * skill(p, c, w) * grappleVuln(p, c, o) * interrupt)
+    else:
+      result.add Ev(kind: evNone, p: 1.0)
+  of aTrap:
+    var m = skill(p, c, w) * grappleVuln(p, c, o) * angleMult(p, c, w) * grip(p, w) * interrupt
+    if oa in Punches + {aElbow, aPush, aGrab}: m *= p.trapVsStrike
+    elif oa == aCover: m *= p.trapVsCover
+    elif oa in {aRetreat, aFlee}: m *= p.trapVsRetreat
+    result = binaryEvents(p, (if r == rClose: p.trapClose else: p.trapMid) * m)
+  of aTrip:
+    var m = skill(p, c, w) * grappleVuln(p, c, o) * angleMult(p, c, w) * grip(p, w) * lever(p, w) * interrupt
+    if oa == aAdvance: m *= p.tripVsAdvance
+    elif oa in {aHaymaker, aRoundKick, aLowKick}: m *= p.tripVsCommit
+    elif oa in {aRetreat, aFlee}: m *= 0.3
+    result = landingEvents(p, c, w, p.tripClose * m, aTrip)
   of aFlee:
     var m = moveMult(p, c, w) * interrupt
     if c.s.f[o].cond != cOk: m *= p.fleeAttackerHurt
@@ -417,6 +484,7 @@ proc resolveStanding(p: Params, c: Ctx, raws: var seq[Raw]) =
     var base = Raw(p: prob, term: -1)
     var offSrc: array[Who, seq[float]]
     var kdRisk, takedown, stuffedBy, chokedBy, grabbed, circled, escaped, caught: array[Who, bool]
+    var redirected, trapped, tripped: array[Who, bool]
     var slipChance: array[Who, float]
     var pushed, shotFailed = false
     var intent = 0
@@ -456,6 +524,17 @@ proc resolveStanding(p: Params, c: Ctx, raws: var seq[Raw]) =
         of aFeint:
           offSrc[o].add 1.0
           base.tags[w].incl etFeinted
+        of aRedirect:
+          # Blending only works if his attack did not land first.
+          if ev[o].kind != evLand:
+            redirected[w] = true
+            offSrc[o].add p.redirectOff
+            base.tags[w].incl etDeflect
+        of aTrap: trapped[w] = true
+        of aTrip:
+          tripped[w] = true
+          base.dmgTaken[o] += e.dmg
+          if e.stun: base.stun[o] = true
         else: discard
       of evFail:
         offSrc[w].add p.commit[a]
@@ -465,6 +544,13 @@ proc resolveStanding(p: Params, c: Ctx, raws: var seq[Raw]) =
       of evChoked: chokedBy[o] = true
       of evNone: discard
 
+    # A redirect that worked took his tackle, grab or shove with it.
+    for w in Who:
+      if redirected[w]:
+        let o = w.other
+        takedown[o] = false
+        grabbed[o] = false
+        if c.act[o] == aPush: pushed = false
     let fleer = if caught[wA]: wA elif caught[wB]: wB else: wA
     let caughtChance = if caught[wA] or caught[wB]: p.fleeCaughtBehind else: 0.0
     for (kdA, pkA) in coin(if kdRisk[wA]: p.knockdown else: 0.0):
@@ -507,7 +593,13 @@ proc resolveStanding(p: Params, c: Ctx, raws: var seq[Raw]) =
                   if decided:
                     raws.add o
                     continue
-                  # 3. takedowns
+                  # 3. trips, then takedowns
+                  if tripped[wA] != tripped[wB]:
+                    let w = if tripped[wA]: wA else: wB
+                    o.pos = overPos(w)
+                    o.tags[w].incl etThrow
+                    raws.add o
+                    continue
                   if takedown[wA] and takedown[wB]:
                     o.pos = pClinch
                     raws.add o
@@ -524,7 +616,18 @@ proc resolveStanding(p: Params, c: Ctx, raws: var seq[Raw]) =
                   if decided:
                     raws.add o
                     continue
-                  # 4. grabs
+                  # 4. arm control (redirect or trap), then grabs
+                  let armed = [wA: redirected[wA] or trapped[wA], wB: redirected[wB] or trapped[wB]]
+                  if armed[wA] and armed[wB]:
+                    o.pos = pClinch
+                    raws.add o
+                    continue
+                  if armed[wA] or armed[wB]:
+                    let w = if armed[wA]: wA else: wB
+                    o.pos = armPos(w)
+                    o.tags[w].incl etArm
+                    raws.add o
+                    continue
                   if grabbed[wA] or grabbed[wB]:
                     var lvl = 0
                     for w in Who:
@@ -609,9 +712,9 @@ proc clinchDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
   case a
   of aPummel:
     let base = if lvl < 0: p.pummelRecover else: p.pummelGain
-    result = binaryEvents(p, base * skill(p, c, w) * interrupt)
+    result = binaryEvents(p, base * skill(p, c, w) * grip(p, w) * interrupt)
   of aThrow:
-    var m = skill(p, c, w) * grappleVuln(p, c, o) * interrupt
+    var m = skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * lever(p, w) * interrupt
     if oa == aKnee: m *= p.throwVsKnee
     if oa == aCover: m *= p.throwVsCover
     let base = if lvl > 0: p.throwDom elif lvl < 0: p.throwSub else: p.throwEven
@@ -628,13 +731,23 @@ proc clinchDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
     if oa == aBreak:
       result.add Ev(kind: evSuccess, p: 1.0)
     else:
-      var m = interrupt
+      var m = grip(p, w) * interrupt
       if lvl < 0: m *= p.breakVsDom
       result = binaryEvents(p, p.breakBase * m)
   of aChoke:
-    var m = skill(p, c, w) * grappleVuln(p, c, o) * interrupt
+    var m = skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * interrupt
     if oa == aCover: m *= p.chokeVsCover
     result = binaryEvents(p, p.chokeClinch * m)
+  of aTrip:
+    var m = skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * lever(p, w) * interrupt
+    if oa == aKnee: m *= p.throwVsKnee
+    let base = if lvl > 0: p.tripClinchDom elif lvl < 0: p.tripClinchSub else: p.tripClinchEven
+    result = landingEvents(p, c, w, base * m, aTrip)
+  of aJointLock:
+    var m = skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * interrupt
+    if oa == aCover: m *= p.lockVsCover
+    let base = if lvl > 0: p.lockClinchDom elif lvl < 0: p.lockClinchSub else: p.lockClinchEven
+    result = binaryEvents(p, base * m)
   else:
     result.add Ev(kind: evNone, p: 1.0)
 
@@ -643,7 +756,7 @@ proc resolveClinch(p: Params, c: Ctx, raws: var seq[Raw]) =
   forOrdered(c, p, clinchDist):
     var base = Raw(p: prob, term: -1)
     var offSrc: array[Who, seq[float]]
-    var kdRisk, threw, broke, pummelled, choked: array[Who, bool]
+    var kdRisk, threw, broke, pummelled, choked, locked: array[Who, bool]
     for w in Who:
       let o = w.other
       let a = c.act[w]
@@ -653,20 +766,23 @@ proc resolveClinch(p: Params, c: Ctx, raws: var seq[Raw]) =
       of evMiss, evFail: offSrc[w].add p.commit[a]
       of evSuccess:
         case a
-        of aThrow:
+        of aThrow, aTrip:
           threw[w] = true
           base.dmgTaken[o] += e.dmg
           if e.stun: base.stun[o] = true
+        of aJointLock: locked[w] = true
         of aBreak: broke[w] = true
         of aPummel: pummelled[w] = true
         of aChoke: choked[w] = true
         else: discard
       else: discard
+    let lockedBy = if locked[wA] and not locked[wB]: 0 elif locked[wB] and not locked[wA]: 1 else: -1
     for (kdA, pkA) in coin(if kdRisk[wA]: p.knockdown else: 0.0):
       for (kdB, pkB) in coin(if kdRisk[wB]: p.knockdown else: 0.0):
         for (offA, poA) in coin(combineOff(offSrc[wA])):
           for (offB, poB) in coin(combineOff(offSrc[wB])):
-            let pr = prob * pkA * pkB * poA * poB
+           for (fin, pf) in coin(if lockedBy >= 0: p.lockFinish else: 0.0):
+            let pr = prob * pkA * pkB * poA * poB * pf
             if pr <= 0.0: continue
             var o = base
             o.p = pr
@@ -675,6 +791,17 @@ proc resolveClinch(p: Params, c: Ctx, raws: var seq[Raw]) =
               let w = if choked[wA]: wA else: wB
               o.term = ord(if w == wA: tASub else: tBSub)
               o.tags[w].incl etSubmission
+            elif lockedBy >= 0:
+              # The lock went on: it ends it, or he goes down hurt.
+              let w = Who(lockedBy)
+              o.tags[w].incl etLock
+              if fin:
+                o.term = ord(if w == wA: tASub else: tBSub)
+                o.tags[w].incl etSubmission
+              else:
+                o.pos = overPos(w)
+                o.dmgTaken[w.other] += 1
+                o.stun[w.other] = true
             elif kdA and kdB:
               o.pos = pClose
               o.off = [wA: true, wB: true]
@@ -711,11 +838,12 @@ proc behindDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
     return strikeEvents(p, c, w, a, land, 1.0)
   case a
   of aChoke:
-    var m = skill(p, c, w) * grappleVuln(p, c, o) * interrupt
+    var m = skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * interrupt
     if oa == aCover: m *= p.chokeVsCover
     result = binaryEvents(p, p.chokeBehind * m)
   of aThrow:
-    let ps = clampP(p, p.throwBehind * skill(p, c, w) * grappleVuln(p, c, o) * interrupt)
+    let ps = clampP(p, p.throwBehind * skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) *
+                       lever(p, w) * interrupt)
     if ps < 1.0: result.add Ev(kind: evFail, p: 1.0 - ps)
     if ps > 0.0:
       let dist = impactEvents(p, c, w, vzBackOfHead, p.force[aThrow] * p.forceScale, p.stunScale, 0.0)
@@ -726,7 +854,7 @@ proc behindDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
   of aBreak:
     result.add Ev(kind: evSuccess, p: 1.0)
   of aTurn:
-    var m = skill(p, c, w) * moveMult(p, c, w) * grappleVuln(p, c, o) * interrupt
+    var m = skill(p, c, w) * moveMult(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * interrupt
     if oa == aHold: m *= p.turnVsHold
     result = binaryEvents(p, p.turnBase * m)
   else:
@@ -784,6 +912,121 @@ proc resolveBehind(p: Params, c: Ctx, raws: var seq[Raw]) =
           else:
             o.pos = c.s.pos
           raws.add o
+
+# ---------------------------------------------------------------------------
+# Standing arm control: one fighter holds the other's arm
+# ---------------------------------------------------------------------------
+
+proc armDist(p: Params, c: Ctx, w: Who, interrupt: float): seq[Ev] =
+  let a = c.act[w]
+  let o = w.other
+  let oa = c.act[o]
+  let controller = c.s.pos.advantaged == ord(w)
+  let table = if controller: p.hitArm[a] else: p.hitArmFree[a]
+  if table > 0.0:
+    var m = skill(p, c, w) * exposure(p, c, o) * interrupt
+    var fm = 1.0
+    if oa == aCover and targetZone(c, w, a) notin LegZones + {vzGroin}:
+      m *= p.coverVs[tech[a].mech]
+      fm *= p.coverForce
+    return strikeEvents(p, c, w, a, p.hitScale * table * m, fm)
+  case a
+  of aJointLock:
+    var m = skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) * interrupt
+    if oa == aCover: m *= p.lockVsCover
+    result = binaryEvents(p, p.lockArm * m)
+  of aTrip:
+    result = landingEvents(p, c, w, p.tripArm * skill(p, c, w) * grappleVuln(p, c, o) * grip(p, w) *
+                           lever(p, w) * interrupt, aTrip)
+  of aGrab:
+    let base = if controller: p.armToClinch else: p.armTieUp
+    result = binaryEvents(p, base * skill(p, c, w) * grip(p, w) * interrupt)
+  of aBreak:
+    if controller:
+      result.add Ev(kind: evSuccess, p: 1.0)    # lets go and steps off
+    else:
+      var m = skill(p, c, w) * grip(p, w) * interrupt
+      if oa == aHold: m *= p.stripVsHold
+      result = binaryEvents(p, p.stripBase * m)
+  else:
+    result.add Ev(kind: evNone, p: 1.0)
+
+proc resolveArm(p: Params, c: Ctx, raws: var seq[Raw]) =
+  let x = Who(c.s.pos.advantaged)    # holds the arm
+  let y = x.other
+  forOrdered(c, p, armDist):
+    var base = Raw(p: prob, term: -1)
+    var offSrc: array[Who, seq[float]]
+    var kdRisk: array[Who, bool]
+    var locked, tripped, stripped, letGo, toClinch, tiedUp = false
+    for w in Who:
+      let e = ev[w]
+      let a = c.act[w]
+      case e.kind
+      of evLand: recordLand(p, w, e, base, offSrc, kdRisk)
+      of evMiss, evFail: offSrc[w].add p.commit[a]
+      of evSuccess:
+        case a
+        of aJointLock: locked = true
+        of aTrip:
+          tripped = true
+          base.dmgTaken[y] += e.dmg
+          if e.stun: base.stun[y] = true
+        of aGrab:
+          if w == x: toClinch = true else: tiedUp = true
+        of aBreak:
+          if w == x: letGo = true
+          else:
+            stripped = true
+            base.tags[y].incl etStripped
+        else: discard
+      else: discard
+    let keep = if c.act[x] in {aHold, aJointLock, aTrip}: 1.0 else: p.armKeep
+    for (kdA, pkA) in coin(if kdRisk[wA]: p.knockdown else: 0.0):
+      for (kdB, pkB) in coin(if kdRisk[wB]: p.knockdown else: 0.0):
+        for (offA, poA) in coin(combineOff(offSrc[wA])):
+          for (offB, poB) in coin(combineOff(offSrc[wB])):
+           for (fin, pf) in coin(if locked: p.lockFinish else: 0.0):
+            for (kept, pk) in coin(keep):
+              let pr = prob * pkA * pkB * poA * poB * pf * pk
+              if pr <= 0.0: continue
+              var o = base
+              o.p = pr
+              o.off = [wA: offA, wB: offB]
+              let kd = [wA: kdA, wB: kdB]
+              if locked and fin:
+                o.term = ord(if x == wA: tASub else: tBSub)
+                o.tags[x].incl etLock
+                o.tags[x].incl etSubmission
+              elif kd[y] and not kd[x]:
+                o.pos = overPos(x)
+                o.tags[x].incl etKnockdown
+              elif kd[x] and not kd[y]:
+                o.pos = overPos(y)
+                o.tags[y].incl etKnockdown
+              elif kd[x] and kd[y]:
+                o.pos = pClose
+                o.off = [wA: true, wB: true]
+              elif locked:
+                o.pos = overPos(x)
+                o.tags[x].incl etLock
+                o.dmgTaken[y] += 1
+                o.stun[y] = true
+              elif tripped:
+                o.pos = overPos(x)
+                o.tags[x].incl etThrow
+              elif stripped:
+                o.pos = pClose
+              elif toClinch:
+                o.pos = clinchPos(if x == wA: 1 else: -1)
+              elif tiedUp:
+                o.pos = pClinch
+                o.tags[y].incl etGrab
+              elif letGo or not kept:
+                o.pos = pClose
+              else:
+                o.pos = c.s.pos
+              raws.add o
 
 # ---------------------------------------------------------------------------
 # One fighter down, the other standing over them
@@ -885,9 +1128,9 @@ proc resolveGround(p: Params, c: Ctx, raws: var seq[Raw]) =
       of gBack: p.poundBack
     top = strikeEvents(p, c, x, aPound, p.hitScale * base * m, fm)
   of aPass:
-    top = binaryEvents(p, (if k == gGuard: p.passGuard else: p.passMount) * skill(p, c, x))
+    top = binaryEvents(p, (if k == gGuard: p.passGuard else: p.passMount) * skill(p, c, x) * grip(p, x))
   of aChoke:
-    var m = skill(p, c, x) * grappleVuln(p, c, y)
+    var m = skill(p, c, x) * grappleVuln(p, c, y) * grip(p, x)
     if ay == aCover: m *= p.coverGround
     top = binaryEvents(p, (if k == gMount: p.subMount else: p.subBack) * m)
   of aDisengage:
@@ -896,7 +1139,7 @@ proc resolveGround(p: Params, c: Ctx, raws: var seq[Raw]) =
     top = @[Ev(kind: evNone, p: 1.0)]
 
   var bottom: seq[Ev]
-  var bm = skill(p, c, y)
+  var bm = skill(p, c, y) * grip(p, y)
   if ax == aHold: bm *= p.holdControl
   case ay
   of aEscape:
@@ -1023,6 +1266,7 @@ proc resolve*(p: Params, s: State, actA, actB: Action, d: Dims,
   if s.pos in StandingPositions: resolveStanding(p, c, raws)
   elif s.pos in ClinchPositions: resolveClinch(p, c, raws)
   elif s.pos in BehindPositions: resolveBehind(p, c, raws)
+  elif s.pos in ArmPositions: resolveArm(p, c, raws)
   elif s.pos in OverPositions: resolveOver(p, c, raws)
   else: resolveGround(p, c, raws)
   finish(p, c, raws, detailed)

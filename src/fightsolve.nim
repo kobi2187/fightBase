@@ -5,6 +5,7 @@
 ## inspect single matchups and positions.
 
 import std/[json, os, parseopt, sequtils, strformat, strutils, tables, times]
+import solver/[engine_db]
 import solver/[core, params, rules, game, solve, analysis, studies, playbook, playbook_render,
               deep, deep_render]
 
@@ -30,6 +31,11 @@ Commands
   calibrate     Sport mode: fit the global knobs to UFC outcome statistics.
   params        Print (or write) every model parameter as JSON.
   export        Write every solved position and strategy as JSON.
+  db            Build the engine database the 3D viewer reads (SQLite, default
+                engine/fightbase.sqlite): the solved value of every position of
+                every setup. Default: the common setups. --full: every
+                combination of martial arts, attacker, height and strength
+                (hours; all cores; resumable).
   engine        Write the values file for the 3D viewer's Engine tab (the solved
                 value of every position; the viewer recomputes moves and
                 outcomes with the rules compiled to JavaScript). --a, --b;
@@ -50,6 +56,10 @@ Options
   --a-dmg N --a-off --a-stun --a-lead --a-legs   your condition (explain)
   --b-dmg N --b-off --b-stun --b-lead --b-legs   attacker's condition (explain)
   --sport                 sport mode (symmetric, decisions) instead of self-defense
+  --no-flee               you are cornered: running away is not one of your moves
+  --height H              the opponent's height: taller, same, shorter (or a ratio, 1.1)
+  --strength S            the opponent's strength: strong, normal, weak (or a ratio, 1.2)
+  --a trained+judo+aikido a defender trained in several arts: the union of their techniques
   --params FILE           JSON file overriding any parameters
   --damage-levels N       damage levels before incapacitation (default 4)
   --tol X                 solver tolerance (default 1e-9)
@@ -102,6 +112,8 @@ type Opts = object
   deep: DeepConfig
   planOnly, renderOnly: bool
   noFlee: bool
+  full: bool
+  height, strength: string
   spec, resultFile: string
 
 proc parseOpts(): Opts =
@@ -111,7 +123,7 @@ proc parseOpts(): Opts =
                 targets: "data/calibration_targets.json")
   var p = initOptParser(commandLineParams(), shortNoVal = {'h'},
                         longNoVal = @["fine", "quiet", "sport", "no-robustness", "help",
-                                      "no-pairs", "plan-only", "render-only", "no-flee",
+                                      "no-pairs", "plan-only", "render-only", "no-flee", "full",
                                       "a-off", "a-stun", "a-lead", "a-legs",
                                       "b-off", "b-stun", "b-lead", "b-legs"])
   for kind, key, val in p.getopt():
@@ -152,6 +164,9 @@ proc parseOpts(): Opts =
       of "plan-only": result.planOnly = true
       of "render-only": result.renderOnly = true
       of "no-flee": result.noFlee = true
+      of "full": result.full = true
+      of "height": result.height = val
+      of "strength": result.strength = val
       of "spec": result.spec = val
       of "result": result.resultFile = val
       of "a-dmg": result.fA.dmg = parseInt(val)
@@ -173,16 +188,34 @@ proc parseOpts(): Opts =
   if result.dims.damageLevels < 1 or result.dims.damageLevels > 8:
     raise newException(ValueError, "--damage-levels must be between 1 and 8")
 
+proc heightOf*(s: string): float =
+  case s.toLowerAscii
+  of "", "same", "normal": 1.0
+  of "taller", "tall": 1.1
+  of "shorter", "short": 0.9
+  else: parseFloat(s)
+
+proc strengthOf*(s: string): float =
+  case s.toLowerAscii
+  of "", "normal", "same": 1.0
+  of "strong", "stronger": 1.2
+  of "weak", "weaker": 0.8
+  else: parseFloat(s)
+
 proc loadParams(o: Opts): Params =
   result = defaultParams()
   if o.paramsFile.len > 0: result.applyJson(parseFile(o.paramsFile))
+  # The opponent's build (relative to you).
+  result.heightB = heightOf(o.height)
+  result.strengthB = strengthOf(o.strength)
 
 proc situation(o: Opts): State =
   State(pos: parsePos(o.pos), f: [wA: o.fA, wB: o.fB])
 
 proc setup(o: Opts, starts: seq[State]): Setup =
-  Setup(params: loadParams(o), a: findStyle(o.a).arsenal, b: findStyle(o.b).arsenal,
-        dims: o.dims, mode: o.mode, starts: starts, tol: o.tol)
+  ## --no-flee: you are cornered (Flee removed from your arsenal), for every command.
+  Setup(params: loadParams(o), a: findStyle(o.a).arsenal - (if o.noFlee: {aFlee} else: {}),
+        b: findStyle(o.b).arsenal, dims: o.dims, mode: o.mode, starts: starts, tol: o.tol)
 
 proc header(g: Game, o: Opts) =
   if not o.quiet:
@@ -260,10 +293,11 @@ proc cmdAblate(o: Opts) =
 
 proc cmdMatchups(o: Opts) =
   var st = setup(o, @[situation(o)])
-  let defenders = @["trained", "untrained"]
-  let attackers = @["brawler", "striker", "grappler"]
-  let m = matchups(st, defenders, attackers, progress = not o.quiet)
-  echo &"P(safe) from {o.pos}:"
+  let defenders = stylesWithRole("defender")
+  let attackers = stylesWithRole("attacker")
+  let m = matchups(st, defenders, attackers, progress = not o.quiet,
+                   removeA = (if o.noFlee: {aFlee} else: {}))
+  echo &"P(safe) from {o.pos}" & (if o.noFlee: " (cornered: no running away)" else: "") & ":"
   var head = alignLeft("", 11)
   for a in attackers: head &= align(a, 11)
   echo head
@@ -347,19 +381,23 @@ proc cmdExport(o: Opts) =
 proc cmdEngine(o: Opts) =
   var pairs: seq[(string, string)]
   if o.a == "all":
-    for d in ["trained", "untrained"]:
-      for a in ["brawler", "striker", "grappler"]: pairs.add (d, a)
+    for d in stylesWithRole("defender"):
+      for a in stylesWithRole("attacker"): pairs.add (d, a)
   else: pairs.add (o.a, o.b)
   # --a all writes every matchup twice: as usual, and with the defender cornered
   # (no Flee, so running away is impossible); --no-flee writes only the latter.
-  let variants = if o.a == "all": @[false, true] else: @[o.noFlee]
   for (d, a) in pairs:
+   # The martial arts are compared cornered only (the realistic case, and it
+   # keeps the repository small); trained/untrained get both.
+   let variants = if o.a != "all": @[o.noFlee]
+                  elif d in ["trained", "untrained"]: @[false, true]
+                  else: @[true]
    for cornered in variants:
     var oo = o
     oo.a = d
     oo.b = a
-    var st = setup(oo, scenarioStates())
-    if cornered: st.a.excl aFlee
+    oo.noFlee = cornered
+    let st = setup(oo, scenarioStates())
     let g = build(st)
     var sol = solveGame(g, o.tol)
     certify(g, sol)
@@ -374,6 +412,10 @@ proc cmdEngine(o: Opts) =
       writeFile(path, &"(window.fbValues = window.fbValues || {{}})[\"{key}\"] = {doc};\n")
     else: writeFile(path, doc)
     echo &"Wrote {g.states.len} positions to {path} ({getFileSize(path) div 1024} KiB, exploitability {sol.worstExploitability:.1e})"
+
+proc cmdDb(o: Opts) =
+  let path = if o.outFile.len > 0: o.outFile else: "engine/fightbase.sqlite"
+  buildEngineDb(getAppFilename(), path, o.full, o.deep.jobs, o.quiet)
 
 proc cmdDeep(o: Opts) =
   var cfg = o.deep
@@ -462,6 +504,7 @@ when isMainModule:
     of "params": cmdParams(o)
     of "export": cmdExport(o)
     of "engine": cmdEngine(o)
+    of "db": cmdDb(o)
     of "", "help": echo usage
     else: raise newException(ValueError, "unknown command: " & o.cmd)
   except ValueError, KeyError, IOError, OSError:

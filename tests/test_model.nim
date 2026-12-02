@@ -11,10 +11,11 @@ proc sportSymmetricGame(): Game =
   let arsenal = {aCircle, aSlip, aParry, aCounter, aFeint, aJab, aCross, aHook,
                  aGroinKick, aTeep, aKnee, aPush, aGrab, aShoot, aSprawl, aPummel,
                  aThrow, aChoke, aStomp, aUpkick, aPound, aPass, aSweep, aGuardSub,
-                 aElbow, aHeadbutt, aFingerJab}
+                 aElbow, aHeadbutt, aFingerJab, aRedirect, aBlockStrike, aPalmStrike,
+                 aChainPunch, aTrap, aTrip, aJointLock}
   buildGame(defaultParams(), arsenal, arsenal, small, mSport,
             [State(pos: pLong), State(pos: pClinch), State(pos: pBehindA),
-             State(pos: pOverA), State(pos: pMountA)])
+             State(pos: pOverA), State(pos: pMountA), State(pos: pArmA)])
 
 suite "encoding":
   test "every state index round-trips":

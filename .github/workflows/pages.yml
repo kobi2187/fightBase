@@ -1,0 +1,45 @@
+name: Publish site
+
+# Publishes the 3D viewer (with its Engine tab and engine database) and the
+# self-defense playbook to GitHub Pages. Everything is static: the viewer reads
+# engine/fightbase.sqlite in the browser.
+# One-time setup: Settings -> Pages -> Source: GitHub Actions.
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/engine _site/docs
+          cp .github/pages/index.html _site/index.html
+          cp fpn_3d_viewer.html fpn_viewer.html _site/
+          cp engine/fightbase_engine.js engine/fightbase.sqlite _site/engine/
+          cp -r docs/playbook _site/docs/playbook
+          cp MPN_FORMAT.md docs/SOLVER.md _site/docs/ 2>/dev/null || true
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4

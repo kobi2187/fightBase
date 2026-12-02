@@ -33,6 +33,15 @@ type
     decisionDominant*: float ## sport: decision shift for mount or back control
     refStandUp*: float      ## sport: P(referee restarts standing | both fighters stall)
 
+    # ---- physique (a property of the matchup, not an assumption to perturb) --
+    heightB*: float         ## opponent's stature relative to you (1.1 = 10% taller)
+    strengthB*: float       ## opponent's strength relative to you (1.2 = strong, 0.8 = weak)
+    reachLong*: float       ## land chance at kicking range x (your height / his) ^ this
+    reachMid*: float        ## ... at punching range
+    strengthForce*: float   ## strike force x strength ^ this
+    strengthGrapple*: float ## grappling success x (your strength / his) ^ this
+    throwHeight*: float     ## throws and trips x (his height / yours) ^ this: the lower centre of gravity gets under the other
+
     # ---- global calibration knobs ----------------------------------------
     forceScale*: float      ## technique force -> target-threshold scale
     effBase*: float         ## effect strength when the force just reaches a zone's threshold
@@ -145,6 +154,41 @@ type
     turnBase*: float        ## P(turning to face a fighter holding you from behind)
     turnVsHold*: float      ## x mult on turning vs a fighter concentrating on control
 
+    # ---- martial arts: redirection, trapping, arm control, locks, trips ---------
+    # Pressure-tested: these are rates against a resisting, adrenalized attacker,
+    # not cooperative training. Locks and trips get much easier against an
+    # off-balance or stunned opponent (offGrapple/stunGrapple), which is where
+    # off-balancing pays.
+    redirectVs*: ActionTable ## P(blending with this attack and taking the arm) by the attacker's action (0 = nothing to redirect)
+    redirectStrikeVs*: MechTable ## x mult on a strike's land chance vs a fighter redirecting it
+    redirectOff*: float     ## P(the redirected attacker ends off-balance)
+    blockStrikeVs*: MechTable ## x mult on a strike's land chance vs a simultaneous block-strike
+    trapMid*: float         ## P(trapping an arm) from punching range vs a passive opponent
+    trapClose*: float       ## ... from close range
+    trapVsStrike*: float    ## x mult on traps vs a fighter throwing a hand strike (contact to work from)
+    trapVsCover*: float     ## x mult on traps vs a covering fighter (arms up and close)
+    trapVsRetreat*: float   ## x mult on traps vs a retreating fighter
+    armKeep*: float         ## P(arm control survives a beat in which the controller does not hold it)
+    stripBase*: float       ## P(the controlled fighter strips the grip)
+    stripVsHold*: float     ## x mult on stripping vs a controller concentrating on holding
+    armTieUp*: float        ## P(the controlled fighter ties up into an even clinch)
+    armToClinch*: float     ## P(the controller moves up into a dominant clinch)
+    hitArm*: ActionTable    ## controller's strike land chances while holding the arm
+    hitArmFree*: ActionTable ## controlled fighter's free-hand / leg strike land chances
+    lockArm*: float         ## P(joint lock from arm control)
+    lockClinchDom*: float   ## ... from the dominant clinch grip
+    lockClinchEven*: float  ## ... from an even clinch
+    lockClinchSub*: float   ## ... while held in a headlock/dominant grip (release-and-lock)
+    lockVsCover*: float     ## x mult on locks vs a fighter who keeps the arms tight
+    lockFinish*: float      ## P(a successful lock ends it: joint damaged or full control); otherwise he is taken down hurt
+    tripClose*: float       ## P(trip/reap from close range, no grip)
+    tripArm*: float         ## ... from arm control
+    tripClinchDom*: float   ## ... from the dominant clinch grip
+    tripClinchEven*: float  ## ... from an even clinch
+    tripClinchSub*: float   ## ... from the inferior grip
+    tripVsAdvance*: float   ## x mult on trips timed against a fighter stepping in
+    tripVsCommit*: float    ## x mult on trips vs a committed attack (haymaker, round kick)
+
     # ---- one fighter down ------------------------------------------------------
     followBase*: float      ## P(following a downed fighter into top position)
     followVsGetUp*: float   ## ... when they are getting up at that moment
@@ -176,6 +220,8 @@ type
 proc defaultParams*(): Params =
   result = Params(
     stopChance: 0.04, maxProb: 0.95,
+    heightB: 1.0, strengthB: 1.0, reachLong: 1.5, reachMid: 0.8, strengthForce: 1.0,
+    strengthGrapple: 0.8, throwHeight: 0.8,
     harmPerLevel: 0.2, harmDown: 0.15, harmPinned: 0.15,
     decisionWeight: 0.15, decisionTop: 0.06, decisionDominant: 0.12, refStandUp: 0.3,
     forceScale: 0.35, effBase: 0.2, effSlope: 0.2, precisionScale: 1.0,
@@ -208,7 +254,23 @@ proc defaultParams*(): Params =
     guardSub: 0.07, sweep: 0.15, escapeMount: 0.22, escapeBack: 0.20,
     escapeGuard: 0.25, disengage: 0.7, holdControl: 0.6, coverGround: 0.6,
     poundExposes: 1.3, passExposes: 1.3, subFailEscape: 0.35,
-    guardSubFailPass: 0.25, standUpBack: 0.15, mountTurnBack: 0.2)
+    guardSubFailPass: 0.25, standUpBack: 0.15, mountTurnBack: 0.2,
+    redirectOff: 0.6, trapMid: 0.12, trapClose: 0.28, trapVsStrike: 1.3,
+    trapVsCover: 1.1, trapVsRetreat: 0.3, armKeep: 0.75, stripBase: 0.45,
+    stripVsHold: 0.6, armTieUp: 0.5, armToClinch: 0.6,
+    lockArm: 0.25, lockClinchDom: 0.15, lockClinchEven: 0.07, lockClinchSub: 0.06,
+    lockVsCover: 0.8, lockFinish: 0.35,
+    tripClose: 0.10, tripArm: 0.30, tripClinchDom: 0.30, tripClinchEven: 0.18,
+    tripClinchSub: 0.06, tripVsAdvance: 1.5, tripVsCommit: 1.6)
+
+  # Redirecting needs a committed attack to blend with: big, telegraphed
+  # pushes, grabs and swings are the realistic cases; fast straight strikes
+  # and kicks rarely give the arm.
+  for (a, x) in [(aHaymaker, 0.35), (aPush, 0.35), (aGrab, 0.30), (aCross, 0.15),
+                 (aHook, 0.15), (aBodyHook, 0.12), (aPalmStrike, 0.12), (aTeep, 0.12),
+                 (aRoundKick, 0.10), (aAdvance, 0.10), (aJab, 0.08), (aShoot, 0.08),
+                 (aKnee, 0.08), (aElbow, 0.08), (aChainPunch, 0.05)]:
+    result.redirectVs[a] = x
 
   # Incoming-strike multipliers by how the strike generates force.
   #                       none  linear rotational whip  push  drop
@@ -216,6 +278,8 @@ proc defaultParams*(): Params =
   result.slipVs      = [mkNone: 1.0, mkLinear: 0.4, mkRotational: 0.35, mkWhip: 0.6, mkPush: 0.6, mkDrop: 1.0]
   result.parryVs     = [mkNone: 1.0, mkLinear: 0.35, mkRotational: 0.5, mkWhip: 0.7, mkPush: 0.3, mkDrop: 1.0]
   result.counterVs   = [mkNone: 1.0, mkLinear: 0.7, mkRotational: 0.6, mkWhip: 0.8, mkPush: 0.8, mkDrop: 1.0]
+  result.redirectStrikeVs = [mkNone: 1.0, mkLinear: 0.55, mkRotational: 0.5, mkWhip: 0.7, mkPush: 0.5, mkDrop: 1.0]
+  result.blockStrikeVs    = [mkNone: 1.0, mkLinear: 0.55, mkRotational: 0.6, mkWhip: 0.75, mkPush: 0.6, mkDrop: 1.0]
 
   # Land chance vs a passive opponent, by position.
   for (a, l, m, c) in [(aFingerJab, 0.0, 0.35, 0.45), (aJab, 0.0, 0.55, 0.45),
@@ -225,13 +289,25 @@ proc defaultParams*(): Params =
                        (aObliqueKick, 0.45, 0.45, 0.0), (aLowKick, 0.45, 0.45, 0.0),
                        (aRoundKick, 0.40, 0.45, 0.0), (aTeep, 0.50, 0.50, 0.0),
                        (aKnee, 0.0, 0.0, 0.35), (aHeadbutt, 0.0, 0.0, 0.30),
-                       (aPush, 0.0, 0.50, 0.70)]:
+                       (aPush, 0.0, 0.50, 0.70), (aBlockStrike, 0.0, 0.40, 0.45),
+                       (aPalmStrike, 0.0, 0.40, 0.45), (aChainPunch, 0.0, 0.20, 0.55)]:
     result.hitLong[a] = l
     result.hitMid[a] = m
     result.hitClose[a] = c
   for (a, h) in [(aKnee, 0.40), (aElbow, 0.40), (aHeadbutt, 0.40), (aStomp, 0.45),
-                 (aFingerJab, 0.45)]:
+                 (aFingerJab, 0.45), (aPalmStrike, 0.35), (aChainPunch, 0.30)]:
     result.hitClinch[a] = h
+  # Holding his arm: he cannot defend with it, so strikes land more often.
+  for (a, h) in [(aPalmStrike, 0.60), (aElbow, 0.55), (aKnee, 0.55), (aHeadbutt, 0.50),
+                 (aChainPunch, 0.65), (aFingerJab, 0.55), (aGroinKick, 0.50), (aJab, 0.50),
+                 (aCross, 0.50), (aHook, 0.45), (aStomp, 0.50), (aBlockStrike, 0.50)]:
+    result.hitArm[a] = h
+  # The controlled fighter strikes back with the free hand or the legs.
+  for (a, h) in [(aJab, 0.25), (aCross, 0.20), (aHook, 0.30), (aHaymaker, 0.25),
+                 (aElbow, 0.30), (aKnee, 0.35), (aHeadbutt, 0.30), (aStomp, 0.35),
+                 (aGroinKick, 0.30), (aPalmStrike, 0.25), (aChainPunch, 0.20),
+                 (aFingerJab, 0.25)]:
+    result.hitArmFree[a] = h
   for (a, h) in [(aElbow, 0.45), (aHeadbutt, 0.35), (aStomp, 0.50), (aGroinKick, 0.35)]:
     result.hitBehind[a] = h
   for (a, h) in [(aStomp, 0.55), (aUpkick, 0.30)]:
@@ -246,14 +322,17 @@ proc defaultParams*(): Params =
                  (aObliqueKick, 400.0), (aLowKick, 900.0), (aRoundKick, 900.0),
                  (aTeep, 400.0), (aKnee, 800.0), (aHeadbutt, 500.0),
                  (aStomp, 700.0), (aPush, 300.0), (aUpkick, 500.0),
-                 (aPound, 500.0), (aThrow, 600.0)]:
+                 (aPound, 500.0), (aThrow, 600.0), (aBlockStrike, 400.0),
+                 (aPalmStrike, 750.0), (aChainPunch, 250.0), (aTrip, 350.0)]:
     result.force[a] = f
 
   for (a, c) in [(aHaymaker, 0.6), (aRoundKick, 0.45), (aLowKick, 0.3),
                  (aCross, 0.1), (aHook, 0.2), (aBodyHook, 0.2), (aKnee, 0.1),
                  (aGroinKick, 0.15), (aTeep, 0.1), (aObliqueKick, 0.05),
                  (aElbow, 0.1), (aStomp, 0.15), (aShoot, 0.4), (aThrow, 0.4),
-                 (aGrab, 0.15), (aPush, 0.1), (aCounter, 0.05)]:
+                 (aGrab, 0.15), (aPush, 0.1), (aCounter, 0.05), (aRedirect, 0.05),
+                 (aBlockStrike, 0.05), (aPalmStrike, 0.05), (aChainPunch, 0.05),
+                 (aTrap, 0.1), (aTrip, 0.15), (aJointLock, 0.3)]:
     result.commit[a] = c
 
 # ---------------------------------------------------------------------------
@@ -270,7 +349,11 @@ proc effective*(p: Params): Params =
   for x in [addr result.shootLong, addr result.shootMid, addr result.shootClose,
             addr result.throwDom, addr result.throwEven, addr result.throwSub,
             addr result.grabClose, addr result.grabMid, addr result.passGuard,
-            addr result.passMount, addr result.throwBehind]:
+            addr result.passMount, addr result.throwBehind,
+            addr result.trapMid, addr result.trapClose, addr result.tripClose, addr result.tripArm,
+            addr result.tripClinchDom, addr result.tripClinchEven, addr result.tripClinchSub,
+            addr result.lockArm, addr result.lockClinchDom, addr result.lockClinchEven,
+            addr result.lockClinchSub]:
     x[] = x[] * p.grappleScale
   result.grappleScale = 1.0
 
@@ -339,12 +422,14 @@ proc isProbability*(name: string): bool =
   ## Multipliers, forces and scales may exceed 1; probabilities are kept in
   ## [0, 1] when perturbed.
   let base = name.split('.')[0]
-  if base in ["force", "coverVs", "slipVs", "parryVs", "counterVs"]: return false
+  if base in ["force", "coverVs", "slipVs", "parryVs", "counterVs", "redirectStrikeVs",
+              "blockStrikeVs"]: return false
   const mults = ["slipKick", "advanceHit", "advanceForce", "interceptHit",
                  "sprawlExposed", "angleAtk", "offDef", "offGrapple", "stunDef",
                  "stunGrapple", "shootVsCommit", "shootVsAdvance", "domStrike",
                  "throwVsKnee", "kneeVsShoot", "poundExposes", "passExposes",
                  "fleeAttackerHurt", "fleeAttackerLegs", "forceScale", "hitScale",
+                 "trapVsStrike", "trapVsCover", "tripVsAdvance", "tripVsCommit",
                  "precisionScale",
                  "damageScale", "stunScale", "legsScale", "grappleScale",
                  "submissionScale"]
@@ -409,6 +494,10 @@ proc diff*(a, b: Params): Table[string, (float, float)] =
 # checks ("what if all our defence numbers are 25% too optimistic?")
 # ---------------------------------------------------------------------------
 
+const physiqueParams* = ["heightB", "strengthB", "reachLong", "reachMid", "strengthForce",
+                         "strengthGrapple", "throwHeight"]
+  ## Describe the matchup; never perturbed as "assumptions".
+
 const paramFamilies* = [
   ("framing", @["stopChance", "harmPerLevel", "harmDown", "harmPinned"]),
   ("force & targets", @["forceScale", "force.*", "effBase", "effSlope", "damageScale",
@@ -437,6 +526,13 @@ const paramFamilies* = [
                        "breakBase", "breakVsDom", "chokeClinch", "chokeBehind",
                        "chokeVsCover", "throwBehind", "turnBase", "turnVsHold",
                        "submissionScale"]),
+  ("martial arts", @["redirectVs.*", "redirectStrikeVs.*", "redirectOff", "blockStrikeVs.*",
+                     "trapMid", "trapClose", "trapVsStrike", "trapVsCover", "trapVsRetreat",
+                     "armKeep", "stripBase", "stripVsHold", "armTieUp", "armToClinch",
+                     "hitArm.*", "hitArmFree.*", "lockArm", "lockClinchDom", "lockClinchEven",
+                     "lockClinchSub", "lockVsCover", "lockFinish", "tripClose", "tripArm",
+                     "tripClinchDom", "tripClinchEven", "tripClinchSub", "tripVsAdvance",
+                     "tripVsCommit"]),
   ("down & ground", @["followBase", "followVsGetUp", "getUpVsStrike", "poundGuard",
                       "poundMount", "poundBack", "passGuard", "passMount", "subMount",
                       "subBack", "guardSub", "sweep", "escapeMount", "escapeBack",
@@ -445,6 +541,8 @@ const paramFamilies* = [
                       "guardSubFailPass", "standUpBack", "mountTurnBack"]),
   ("sport only", @["decisionWeight", "decisionTop", "decisionDominant", "refStandUp",
                    "maxProb"]),
+  # Describes the matchup (who he is), not an assumption: never perturbed.
+  ("physique", @physiqueParams),
 ]
 
 proc expandFamily*(p: Params, members: seq[string]): seq[string] =

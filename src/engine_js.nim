@@ -57,6 +57,9 @@ proc load(text: string): JsonNode =
   let j = parseJson(text)
   if j{"format"}.getStr != "fightbase-values-1":
     raise newException(ValueError, "not a FightBase values file (format " & j{"format"}.getStr & ")")
+  if j{"model"}.getStr != modelVersion:
+    raise newException(ValueError, "values file made with model '" & j{"model"}.getStr &
+      "', these rules are model '" & modelVersion & "': regenerate it with fightsolve engine")
   # The file carries the parameters exactly as the solver used them (global
   # knobs already folded in by `effective`), so they are applied as they are.
   if j.hasKey("effectiveParams"):
